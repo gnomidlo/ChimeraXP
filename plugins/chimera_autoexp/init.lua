@@ -2310,7 +2310,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.42 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.43 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2437,7 +2437,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.42"},
+                {"Wersja", "0.7.0-beta.43"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -6067,7 +6067,7 @@ function T.new(ctx,M,integration,patrol,changed)
     end)
     local function doctrine_confirm(value)
         if not doctrine_names[value] then return end
-        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_failed=false;notify();schedule()
+        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_retry=0;S.doctrine_failed=false;notify();schedule()
     end
     ctx:trigger([[^Kierujesz sie Doktryna (Wojny|Przetrwania|Wiedzy)\..*$]],function()
         doctrine_confirm(tostring(matches and matches[2] or ""):lower())

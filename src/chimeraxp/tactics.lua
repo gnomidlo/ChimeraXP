@@ -579,7 +579,7 @@ function T.new(ctx,M,integration,patrol,changed)
     end)
     local function doctrine_confirm(value)
         if not doctrine_names[value] then return end
-        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_failed=false;notify();schedule()
+        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_retry=0;S.doctrine_failed=false;notify();schedule()
     end
     ctx:trigger([[^Kierujesz sie Doktryna (Wojny|Przetrwania|Wiedzy)\..*$]],function()
         doctrine_confirm(tostring(matches and matches[2] or ""):lower())

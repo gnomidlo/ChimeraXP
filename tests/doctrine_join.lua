@@ -41,7 +41,8 @@ do
     hp(h,"pettwo",85);h.advance(1);assert(h.sent[3]=="doktryna wojny")
     h.triggers["Ta doktryna jest juz aktywna."]()
     assert(h.api.status().doctrine=="Wojny")
-    h.api.stop();h.advance(20);assert(#h.sent==3)
+    hp(h,"petone",59);h.advance(1);assert(h.sent[4]=="doktryna przetrwania","urgent switch after confirmed war must not wait 10s")
+    h.api.stop();h.advance(20);assert(#h.sent==4)
     h.dispose()
 end
 do
