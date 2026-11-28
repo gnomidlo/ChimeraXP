@@ -73,8 +73,14 @@ function H.new(ctx,patrol,tactics,stop)
         return 0
     end
     local function release()
-        if owned and type(setBorderTop)=="function" and (type(getBorderTop)~="function" or border()==owned) then setBorderTop(before or 0) end
+        local previous,claimed=before or 0,owned
         owned=nil
+        -- If the original border was already sufficient, we never changed it.
+        -- Don't trigger a redundant native Qt layout on hide/reload.
+        if claimed and claimed~=previous and type(setBorderTop)=="function"
+            and (type(getBorderTop)~="function" or border()==claimed) then
+            setBorderTop(previous)
+        end
     end
     local function save() settings.visible=self.shown;ctx:save("hud",settings) end
     local function widget(key,parent,x,y,w,h,text,tint,background,fn,html_override,style)
@@ -124,6 +130,18 @@ function H.new(ctx,patrol,tactics,stop)
         self:render()
     end
     function self:visible(value) if self.destroyed then return false end;self.shown=value~=false;self.menu=nil;save();self:render() end
+    function self:diagnose()
+        local w,h=screen()
+        ctx:report("ChimeraXP | HUD",{
+            {"Obszar gry",w.." x "..h.." px"},
+            {"Górny margines konsoli",tostring(border()).." px"},
+            {"Margines przed HUD",before and (tostring(before).." px") or "-"},
+            {"Margines zarezerwowany przez HUD",owned and (tostring(owned).." px") or "-"},
+            {"Wysokość HUD",tostring(height).." px"},
+            {"HUD",self.shown and "WŁ." or "WYŁ."},
+            {"Pasek narzędzi Mudlet","Natywny; ChimeraXP nie zmienia rozmiaru ikon."}
+        })
+    end
     local function find_row(rows,id) for _,r in ipairs(rows) do if r.id==id then return r end end end
     local function items_for(snap,rows,ts)
         local items={};local title="ChimeraXP";local note=""
@@ -169,9 +187,6 @@ function H.new(ctx,patrol,tactics,stop)
                     {role=role,active=r.enabled,cooldown=r.cooldown or 0,portrait=icon})
             end
             if #rows==0 then add("Oczekiwanie na aktualny skład GMCP.",nil,P.yellow) end
-            add("Dodatkowe ustawienia drużyny",function()
-                self.menu="tactics";self.page=1;self:render()
-            end,P.lavender,"action",{icon=ICON.gear})
             note=""
         elseif self.menu=="member" then
             title=(selected and selected.name or "Postać").." · rola"
@@ -222,9 +237,8 @@ function H.new(ctx,patrol,tactics,stop)
             note="Progi dotyczą manewrów taktycznych, nie poziomu HP na HUD."
         elseif self.menu=="tactics" then
             title="Taktyka drużyny"
-            add("Wróć do drużyny",function() self.menu="party";self:render() end,P.muted,"back",{icon=ICON.back})
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
-                "Reaguje na zagrożenia drużyny",ICON.shield)
+                nil,ICON.shield)
             for _,entry in ipairs({{"team_orders","Ochrona innych graczy"},
                 {"team_broadcast","Wspólna zasłona drużyny"},
                 {"retreat","Wycofanie za sojusznika"},
@@ -234,16 +248,13 @@ function H.new(ctx,patrol,tactics,stop)
                     nil,key=="team_orders" and ICON.party or key=="team_broadcast" and ICON.shield
                         or key=="retreat" and ICON.back or ICON.safety)
             end
-            toggle("Doktryny",ts.doctrines,function() tactics.option("doctrines",not ts.doctrines) end,
-                "Przetrwania <60%, Wojny od 85% HP",ICON.star)
-            if ts.doctrines then
-                add("Doktryna: "..(ts.doctrine or "nieznana"),nil,P.lavender,"hint")
-                if ts.doctrine_detail then add(ts.doctrine_detail,nil,P.muted,"hint") end
-            end
+            local doctrine_label="Doktryny"
+            if ts.doctrines then doctrine_label=doctrine_label.." · "..(ts.doctrine or "nieznana") end
+            toggle(doctrine_label,ts.doctrines,function() tactics.option("doctrines",not ts.doctrines) end,
+                ts.doctrines and ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP",ICON.star)
             toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
-                "Poza patrolem: dołącz do celu sojusznika",ICON.attack)
-            add("Stan silnika: "..ts.phase,nil,P.muted)
-            note="Doktryny i dołączanie działają przy aktywnej automatyce ochrony."
+                nil,ICON.attack)
+            note="Stan: "..ts.phase.." · Wymagana aktywna ochrona."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -487,9 +498,12 @@ function H.new(ctx,patrol,tactics,stop)
 
             -- Keep the entire party panel compact even on high-DPI Qt displays.
             local mw=math.max(1,math.min(catalog and 620 or decorated and 420 or 440,w-16))
+            local compact_tactics=self.menu=="tactics"
             local function item_height(item)
                 if item.kind=="section" then return 25 end
-                if item.kind=="toggle" then return 43 end
+                if item.kind=="toggle" then
+                    return compact_tactics and not item.description and 30 or 43
+                end
                 if item.kind=="member" then return 40 end
                 if item.kind=="slider" then return 76 end
                 if item.kind=="choice" and item.description then return 48 end
@@ -501,6 +515,14 @@ function H.new(ctx,patrol,tactics,stop)
             -- Compute pages using real item heights instead of reserving a full
             -- 59-pixel row for short headings. No scrolling/console resizing.
             local maxcontent=math.max(10,fixed_height-header_height-footer_height-30)
+            if compact_tactics then
+                local total=0
+                for _,item in ipairs(items) do total=total+item_height(item) end
+                -- No pagination reservation when the entire tactical panel fits.
+                if total<=fixed_height-header_height-footer_height then
+                    maxcontent=total
+                end
+            end
             local pages={{}};local used=0
             for i,item in ipairs(items) do
                 local rh=item_height(item)
@@ -562,7 +584,9 @@ function H.new(ctx,patrol,tactics,stop)
                 elseif item.kind=="toggle" then
                     local active=item.enabled
                     menu_widget(key.."_bg",8,yy+2,mw-16,rh-4,"",P.text,P.card,fn,nil,"card")
-                    menu_widget(key.."_icon",16,yy+10,23,23,item.icon or ICON.shield,
+                    local compact=rh<40
+                    local iconh=compact and 20 or 23
+                    menu_widget(key.."_icon",16,yy+math.floor((rh-iconh)/2),iconh,iconh,item.icon or ICON.shield,
                         active and P.mint or P.muted,P.raised,fn,nil,"icon")
                     local labelw=math.max(1,mw-112)
                     local maxchars=math.max(7,math.floor(labelw/6.8))
@@ -570,12 +594,13 @@ function H.new(ctx,patrol,tactics,stop)
                         "</b></font>"..
                         (item.description and "<br><font color='"..P.muted.."'>"..
                             esc(short(item.description,maxchars)).."</font>" or "")
-                    menu_widget(key,46,yy+5,labelw,rh-10,item.text,
+                    local inset=compact and 3 or 5
+                    menu_widget(key,46,yy+inset,labelw,rh-2*inset,item.text,
                         P.text,P.card,fn,html,"detail")
                     -- A single, subtle status badge replaces the old heavy
                     -- track-and-knob switch. The whole card and the badge are
                     -- clickable; only appearance changes, never the API.
-                    menu_widget(key.."_state",mw-59,yy+12,41,20,
+                    menu_widget(key.."_state",mw-59,yy+math.floor((rh-20)/2),41,20,
                         active and "WŁ." or "WYŁ.",
                         active and P.mint or P.muted,
                         active and "#2C4B3F" or "#353F4E",fn,nil,"chip")

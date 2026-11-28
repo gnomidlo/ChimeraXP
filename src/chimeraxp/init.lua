@@ -144,7 +144,9 @@ return function(module)
             elseif arg=="off" or arg=="stop" then tactics.stop()
             else ctx:report("Taktyka",{{"Stan",tactics.status().phase},{"Powód",tactics.status().detail}}) end
         end}
-        ctx:command{"exp hud",args="[on|off]",help="Widoczność górnego paska",fn=function(arg) view:visible(arg~="off") end}
+        ctx:command{"exp hud",args="[on|off|diagnoza]",help="Widoczność i diagnostyka górnego paska",fn=function(arg)
+            if arg=="diagnoza" then view:diagnose() else view:visible(arg~="off") end
+        end}
         ctx:command{"exp okno reset",help="Przywróć zwięzły HUD",fn=function() view:visible(true);view:open("areas") end}
         ctx:command{"exp rola",args="<ID rola>",help="Rola obecnej jednostki",fn=function(arg)
             local id,role=tostring(arg or ""):match("^(%S+)%s+(%S+)$")
