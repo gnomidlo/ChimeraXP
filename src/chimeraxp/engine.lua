@@ -88,7 +88,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.42",
+    version = "0.7.0-beta.43",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -481,16 +481,43 @@ return {
             end
         end
 
-        local function attack_target(p, id, order_now)
+        local function attack_target(p, id, order_now, assist)
             if not valid_id(id) then return false, "Niepoprawne ID celu" end
             safety.attacking=true
-            local ok,err=pcall(ctx.send,ctx,"zabij "..id,true)
+            local ok,err=pcall(ctx.send,ctx,assist and "wesprzyj" or "zabij "..id,true)
             safety.attacking=false
             if not ok then return false,tostring(err) end
             if not safety.dark and not paused and started and order_now then
                 safety.order_party_target(p,id,true)
             end
             return true
+        end
+        -- A generic support is safe only when all local ally attacks agree
+        -- with the approved profile target and no player combat is involved.
+        local function can_assist(id)
+            local me,ids=me_and_group()
+            if not me or not ids or not ready_entities() then return false end
+            local here,entities={},{}
+            for _,m in ipairs((gmcp_api.group() or {}).members or {}) do
+                if bool(m.here) and m.id then here[tostring(m.id)]=true end
+            end
+            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[tostring(e.id)]=e end
+            local own=entities[tostring(me.id)]
+            if not own then return false end
+            for _,state in ipairs(own.states or {}) do
+                if state=="stunned" or state=="casting" then return false end
+            end
+            local enemy=entities[id]
+            if not enemy or enemy.kind~="npc" or enemy.relation~="hostile" or bool(enemy.dead) then return false end
+            local found=false
+            for _,rel in ipairs((gmcp_api.combat() or {}).relations or {}) do
+                local a,b=tostring(rel.attacker),tostring(rel.defender)
+                if here[a] and not ids[b] then
+                    if a==tostring(me.id) or b~=id then return false end
+                    found=true
+                elseif here[b] and not ids[a] and (not entities[a] or entities[a].kind~="npc") then return false end
+            end
+            return found
         end
         local function avoided_npc(p, group_ids)
             if not ready_entities() then return nil end
@@ -1563,7 +1590,10 @@ return {
                     os.time()>=(safety.manual_target_until or 0) then
                     if dry then return end
                     pending_attack={id=tostring(target.id),room=r.id,since=os.time()}
-                    local ok,err=attack_target(p,tostring(target.id),false)
+                    local assist=not current_target and safety.priority_hold
+                        and safety.priority_hold.room==r.id and safety.priority_hold.id==tostring(target.id)
+                        and safety.priority_hold.until_at>os.time() and can_assist(tostring(target.id))
+                    local ok,err=attack_target(p,tostring(target.id),false,assist)
                     if not ok then
                         pending_attack=nil
                         note("AutoExp: nie udalo sie zmienic celu: "..tostring(err),"warn")
@@ -1806,7 +1836,7 @@ return {
             if not safety.ordering and command:match("^rozkaz%s+druzynie%s+zaatakowac%s") then
                 safety.manual_party_until=os.time()+15
             end
-            if command:match("^zabij%s") and not safety.attacking then
+            if (command:match("^zabij%s") or command=="wesprzyj") and not safety.attacking then
                 safety.manual_target_until=os.time()+15
             end
         end)

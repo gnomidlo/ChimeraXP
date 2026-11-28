@@ -1,13 +1,13 @@
 {
   "name": "ChimeraXP",
   "schema": 1,
-  "version": "0.7.0-beta.42",
+  "version": "0.7.0-beta.43",
   "channel": "beta",
   "official_chimera": "5.x",
   "files": [
     {
       "path": "plugins/chimera_autoexp/init.lua",
-      "sha256": "21f84c69edac6bd7a3b37f8fccb7ceb0bb7065b7e112c75da65de3b91df46aa8"
+      "sha256": "230b529139d157b4d53ba74c50b803277c96e2fbcf002963c1bc91d1714ead25"
     }
   ]
 }

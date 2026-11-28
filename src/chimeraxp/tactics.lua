@@ -16,7 +16,8 @@ function T.new(ctx,M,integration,patrol,changed)
     local S={on=false,phase="WYŁĄCZONA",detail="Automatyka po uruchomieniu jest wyłączona.",
         enabled={true,true,true,true},received={},blocked={0,0,0,0},support={0,0,0,0},
         retreat_until=0,last={},transfers={},pending=nil,barrier=0,destroyed=false,sending=false,
-        actor_ready_at={},health={},threat=nil}
+        actor_ready_at={},health={},threat=nil,
+        doctrine=nil,doctrine_wait=nil,doctrine_retry=0,doctrine_failed=false,join_until=0}
     local E={}
     local function now() return type(getEpoch)=="function" and getEpoch() or os.time() end
     local function notify() if not S.destroyed and changed then changed() end end
@@ -187,8 +188,50 @@ function T.new(ctx,M,integration,patrol,changed)
             save()
         end
     end
+    local doctrine_names={wojny="Wojny",przetrwania="Przetrwania",wiedzy="Wiedzy"}
+    local function doctrine_reset()
+        S.doctrine=nil;S.doctrine_wait=nil;S.doctrine_retry=0;S.doctrine_failed=false
+    end
+    local function doctrine_send(cmd)
+        S.sending=true
+        local ok,err=pcall(ctx.send,ctx,cmd,true)
+        S.sending=false
+        if not ok then
+            S.doctrine_wait=nil;S.doctrine_failed=true
+            ctx.log.warn("Doktryny: "..tostring(err))
+        end
+        return ok
+    end
+    local function doctrine_tick(s,t)
+        if not config.doctrines or S.doctrine_failed then return false end
+        local me=s.members[s.self_id]
+        if not me or not me.hp or me.hp<=0 or me.stunned then return false end
+        local has_ally=false
+        for id in pairs(s.members) do if id~=s.self_id then has_ally=true;break end end
+        if not has_ally then return false end
+        local wait=S.doctrine_wait
+        if wait then
+            if t-wait.at<4 then return false end
+            S.doctrine_wait=nil;S.doctrine=nil
+            if wait.kind=="query" then
+                S.doctrine_failed=true;notify();return false
+            end
+        end
+        if t<S.doctrine_retry then return false end
+        if not S.doctrine then
+            S.doctrine_wait={kind="query",at=t}
+            return doctrine_send("doktryna")
+        end
+        local wanted=M.doctrine(s,S.doctrine)
+        if wanted and wanted~=S.doctrine then
+            S.doctrine_wait={kind="set",value=wanted,at=t}
+            S.doctrine_retry=t+10
+            return doctrine_send("doktryna "..wanted)
+        end
+        return false
+    end
     function E.stop(reason)
-        S.on=false;S.pending=nil;S.received={}
+        S.on=false;S.pending=nil;S.received={};doctrine_reset();S.join_until=0
         S.barrier=math.max(S.barrier,now()+3)
         phase("WYŁĄCZONA",reason or "Zatrzymano taktykę.")
     end
@@ -197,7 +240,7 @@ function T.new(ctx,M,integration,patrol,changed)
         if value==false or (value==nil and S.on) then E.stop();return true end
         local reason=integration.check(nil)
         if reason then phase("BLOKADA",reason);return false,reason end
-        S.on=true;S.pending=nil;S.barrier=now()+5
+        S.on=true;S.pending=nil;S.barrier=now()+5;doctrine_reset();S.join_until=0
         -- The current, room-validated GMCP snapshot is sufficient to start.
         -- Waiting for three *new* packets can stall protection indefinitely.
         local current=snapshot()
@@ -264,8 +307,11 @@ function T.new(ctx,M,integration,patrol,changed)
     end
     function E.option(key,value)
         if S.destroyed then return false end
-        if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass" then
-            config[key]=value==true;save();notify();return true
+        if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass"
+            or key=="doctrines" or key=="join_combat" then
+            config[key]=value==true
+            if key=="doctrines" then doctrine_reset() end
+            save();notify();return true
         end
         return false
     end
@@ -283,7 +329,11 @@ function T.new(ctx,M,integration,patrol,changed)
     function E.status()
         return {on=S.on,phase=S.phase,detail=S.detail,pending=S.pending and S.pending.kind,
             threat=S.threat,ambiguous=S.ambiguous,team_orders=config.team_orders,
-            team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass}
+            team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass,
+            doctrines=config.doctrines,join_combat=config.join_combat,
+            doctrine=S.doctrine and doctrine_names[S.doctrine] or nil,
+            doctrine_detail=S.doctrine_failed and "Brak potwierdzenia; przełącz Doktryny ponownie."
+                or S.doctrine_wait and "Oczekuję na potwierdzenie" or nil}
     end
     local function invalid_room()
         S.received={};S.pending=nil;S.health={};S.threat=nil
@@ -361,6 +411,21 @@ function T.new(ctx,M,integration,patrol,changed)
             suppress_attack=true
         end
         local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
+        -- Life-saving formation actions take precedence. Doctrine selection is
+        -- independent of formation cooldown and also runs during recovery.
+        if (not d or d.kind=="support" or d.kind=="team_attack") and doctrine_tick(s,t) then return end
+        if not d and config.join_combat and not xp.started and not xp.defensive_only
+            and t>=S.join_until and not (S.threat and S.threat.level=="critical") then
+            local target=M.join_target(s,config)
+            if target then
+                S.join_until=t+5
+                S.sending=true
+                local ok,err=pcall(ctx.send,ctx,"zabij "..target,true)
+                S.sending=false
+                phase(ok and "PRÓBA" or "BŁĄD",ok and "Dołączam do walki drużyny." or tostring(err))
+                return
+            end
+        end
         if not d then
             local detail=S.ambiguous and "Niejednoznaczne pachołki: wymagane jawne przypisanie do P1/P2."
                 or config.team_orders and s.leader~=s.self_id and "Rozkazy graczom czekają: nie prowadzisz drużyny."
@@ -448,6 +513,16 @@ function T.new(ctx,M,integration,patrol,changed)
     ctx:on("sysDataSendRequest",function(_,command)
         if S.sending or (patrol.issuing_attack_order and patrol.issuing_attack_order()) then return end
         local text=tostring(command or ""):lower():gsub("^%s+","")
+        if text:match("^zabij%s") or text:match("^wesprzyj%s*$") then
+            S.join_until=now()+15
+        end
+        local manual_doctrine=text:match("^doktryna%s+(%a+)%s*$")
+        if doctrine_names[manual_doctrine] then
+            S.doctrine_wait={kind="set",value=manual_doctrine,at=now()}
+            S.doctrine_retry=now()+10;S.doctrine_failed=false
+        elseif text:match("^doktryna%s*$") then
+            S.doctrine_wait={kind="query",at=now()};S.doctrine_failed=false
+        end
         local manual=M.manual(command,snapshot(),config)
         if manual then
             local t=now()
@@ -502,7 +577,21 @@ function T.new(ctx,M,integration,patrol,changed)
             phase("RĘCZNIE","Ręczny manewr: czekam na odnowienie, automatyka nadal działa.")
         end
     end)
+    local function doctrine_confirm(value)
+        if not doctrine_names[value] then return end
+        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_failed=false;notify();schedule()
+    end
+    ctx:trigger([[^Kierujesz sie Doktryna (Wojny|Przetrwania|Wiedzy)\..*$]],function()
+        doctrine_confirm(tostring(matches and matches[2] or ""):lower())
+    end)
+    ctx:trigger([[^Przyjmujesz Doktryne (Wojny|Przetrwania|Wiedzy),.*$]],function()
+        doctrine_confirm(tostring(matches and matches[2] or ""):lower())
+    end)
     if type(ctx.trigger_exact)=="function" then
+        ctx:trigger_exact("Ta doktryna jest juz aktywna.",function()
+            local wait=S.doctrine_wait
+            if wait and wait.kind=="set" and now()-wait.at<=4 then doctrine_confirm(wait.value) end
+        end)
         for _,text in ipairs({"Jestes gotowa do zmiany w szyku.","Jestes gotowy do zmiany w szyku.",
             "Jestes gotowa do kolejnej zmiany w szyku.","Jestes gotowy do kolejnej zmiany w szyku."}) do
             ctx:trigger_exact(text,function()

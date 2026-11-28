@@ -1,3 +1,8 @@
+## 0.7.0-beta.43 — Taktyka: doktryny i dołączanie do walki
+
+- Zakładka Ochrona nazywa się Taktyka. Opcjonalne, zapamiętywane Doktryny przełączają Wojny/Przetrwania przy HP <60% / wszystkich HP >=85%. Stan doktryny potwierdza odpowiedź serwera; brak potwierdzenia nie wywołuje spamu. Wiedza jest rozpoznawana, ale nie wybierana automatycznie.
+- Opcjonalne dołączanie poza patrolem do już walczącego sojusznika. Klasyczny EXP i Wieża zachowują własny wybór celu; po niepotwierdzonym ataku mogą użyć `wesprzyj` wyłącznie przy zgodnym, potwierdzonym wrogim NPC. Blokady bezpieczeństwa pozostają nadrzędne.
+
 ## 0.7.0-beta.42 — Wieża: bezpieczny odwrót przed pauzą
 
 - Trzeci niezależny alarm HP w tym samym pokoju nie wstrzymuje automatu w miejscu zagrożenia; skrypt najpierw wraca do komnaty wejściowej i potwierdza brak walki. Po ręcznym wznowieniu nadal czeka na regenerację.
