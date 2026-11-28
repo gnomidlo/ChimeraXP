@@ -126,6 +126,7 @@ Nie usuwamy automatycznie obcych katalogów ani poprzednich ustawień. Aktywny s
 | `/exp taktyka on`, `/exp taktyka off` | Osobne sterowanie taktyką; również podczas gry ręcznej |
 | `/exp rola ID tank` | Rola obecnej jednostki; również `offtank`, `standard`, `asekuracja`, `support` |
 | `/exp hud on`, `/exp hud off` | Widoczność paska; ukrycie nie zatrzymuje automatyki |
+| `/exp hud diagnoza` | Wymiary obszaru gry i górnego marginesu; bez zmiany ustawień natywnego paska Mudlet |
 | `/exp okno reset` | Przywrócenie HUD-u i menu expowisk |
 | `/exp status`, `/exp log`, `/exp glosnosc quiet` | Stan, historia i poziom komunikatów |
 | `/exp mapuj NAZWA`, ponownie `/exp mapuj NAZWA` | Rozpoczęcie/zakończenie zapisu trasy terenu |

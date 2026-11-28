@@ -144,8 +144,34 @@ do
     assert(api.hud.labels.party.css:find("background:#151922",1,true),"idle menus share the bar background")
     local writes=h.border_writes;api.hud:render();assert(h.border_writes==writes,"unchanged border must not trigger resize loops")
     api.hud:open("tactics");assert(api.hud.overlay.x==api.hud.labels.tactics.x,"dropdown anchors to its menu")
+    assert(not visible_item(h,"Wróć do drużyny"),"top-level tactics has no redundant navigation")
+    assert(visible_item(h,"Automatyczna ochrona") and visible_item(h,"Ochrona innych graczy")
+        and visible_item(h,"Wspólna zasłona drużyny") and visible_item(h,"Wycofanie za sojusznika")
+        and visible_item(h,"Zasłona kilku wrogów") and visible_item(h,"Doktryny")
+        and visible_item(h,"Dołączanie do walki"),"all seven tactical toggles visible")
+    assert(not api.hud.labels.page or api.hud.labels.page.widget.hidden,"no pagination on normal screen")
+    api.tactics.option("doctrines",true)
+    assert(visible_item(h,"Doktryny · nieznana") and visible_item(h,"Dołączanie do walki"))
+    h.width,h.height=720,360;h.emit("sysWindowResizeEvent")
+    assert(visible_item(h,"Doktryny") and visible_item(h,"Dołączanie do walki")
+        and (not api.hud.labels.page or api.hud.labels.page.widget.hidden),"all tactics fit a short laptop viewport")
+    for key,item in pairs(api.hud.labels) do
+        local widget=item.widget
+        if not widget.hidden then
+            assert(widget.y+widget.h<=widget.parent.h+1,"vertical clipping in compact tactics "..key)
+        end
+    end
+    h.width,h.height=1000,700;h.emit("sysWindowResizeEvent")
+    local reported
+    h.ctx.report=function(_,title,rows) reported=rows end
+    local before_diagnosis=h.border_writes
+    h.commands["exp hud"]("diagnoza")
+    assert(reported and h.border_writes==before_diagnosis and api.hud.menu=="tactics",
+        "HUD diagnosis is read-only and leaves menu open")
+    api.tactics.option("doctrines",false)
     api.hud:open("settings");assert(api.hud.overlay.x+api.hud.overlay.w==h.width-8,"right dropdown fits the viewport")
     api.hud:open("party")
+    assert(not visible_item(h,"Dodatkowe ustawienia drużyny"),"party no longer duplicates the tactics tab")
     for _,label in pairs(api.hud.labels) do
         if not label.widget.hidden then assert(not label.html:find("%%"),"party list must not duplicate health") end
     end
@@ -216,8 +242,11 @@ end
 do
     local h=fixture(180);local api=h.api
     assert(api.hud.root.y==0 and h.border==180,"existing margin never offsets the bar")
-    api.hud:visible(false);assert(h.border==180)
+    local writes=h.border_writes or 0
+    api.hud:visible(false);assert(h.border==180 and (h.border_writes or 0)==writes,
+        "hide never rewrites a border the plugin did not change")
     api.hud:visible(true);h.emit("sysWindowResizeEvent")
+    assert((h.border_writes or 0)==writes,"show with sufficient foreign border never triggers native layout")
     assert(api.hud.root.y==0 and h.border==180,"show and resize preserve the absolute top anchor")
     h.saved.profiles.alpha.name=string.rep("Żółć",40)
     h.width=320;api.request("start");h.advance(2.1)
@@ -228,7 +257,8 @@ do
         assert(terrain.x>=areas.x+areas.w and terrain.x+terrain.w<api.hud.labels.pause.x,"inline run details do not overlap menus or controls")
         assert(terrain.y+terrain.h<=api.hud.root.h and h.border==180,"run details stay within the existing bar")
     end
-    api.stop_all();h.dispose();assert(h.border==180)
+    api.stop_all();h.dispose();assert(h.border==180 and (h.border_writes or 0)==writes,
+        "unload never rewrites a sufficient existing border")
 end
 do
     local h=fixture();local api=h.api

@@ -1,3 +1,9 @@
+## 0.7.0-beta.44 — Zwarta Taktyka i diagnostyka HUD
+
+- Usunięto zbędne przejścia między głównymi zakładkami Drużyna i Taktyka. Wszystkie siedem opcji Taktyki, w tym bieżąca doktryna i stan automatyki, mieszczą się na jednej stronie typowego ekranu laptopa.
+- Krótsze wiersze przełączników i brak rezerwowania miejsca na paginację, gdy cały panel się mieści. Bardzo małe okna nadal mają paginację zamiast ucinania opcji.
+- HUD nie zapisuje ponownie większego, zastanego marginesu podczas ukrywania lub przeładowania. Nie nadpisuje ustawień innych dodatków ani ikon natywnego paska Mudlet. Dodano `/exp hud diagnoza`.
+
 ## 0.7.0-beta.43 — Taktyka: doktryny i dołączanie do walki
 
 - Zakładka Ochrona nazywa się Taktyka. Opcjonalne, zapamiętywane Doktryny przełączają Wojny/Przetrwania przy HP <60% / wszystkich HP >=85%. Stan doktryny potwierdza odpowiedź serwera; brak potwierdzenia nie wywołuje spamu. Wiedza jest rozpoznawana, ale nie wybierana automatycznie.
