@@ -631,6 +631,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot)
             run.phase="COMBAT"
             return
         end
+        local failed=false
         if run.pending_attack and run.pending_attack.room==r.id then
             local pending=run.pending_attack
             if os.time()-pending.at<4 then
@@ -640,10 +641,33 @@ function T.new(ctx,patrol_status,integration,changed,Loot)
             if not in_combat then
                 pause("Niepotwierdzony atak na "..pending.id);return
             end
+            failed=pending.id==best.id
+        end
+        local assist=false
+        if failed and in_combat and not active_target and best.relation=="hostile" then
+            local here,own,me={}, {},nil
+            for _,m in ipairs(group.members or {}) do
+                own[m.id]=true
+                if m.here==1 or m.here==true then here[m.id]=true end
+                if m.self==1 or m.self==true then me=m.id end
+            end
+            local entities={}
+            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[e.id]=e end
+            local safe,found=me~=nil and entities[me]~=nil,false
+            for _,state in ipairs(entities[me] and entities[me].states or {}) do
+                if state=="stunned" or state=="casting" then safe=false end
+            end
+            for _,rel in ipairs(combat_state and combat_state.relations or {}) do
+                local a,b=rel.attacker,rel.defender
+                if here[a] and not own[b] then
+                    if a==me or b~=best.id then safe=false else found=true end
+                elseif here[b] and not own[a] and (not entities[a] or entities[a].kind~="npc") then safe=false end
+            end
+            assist=safe and found
         end
         run.pending_attack={room=r.id,id=best.id,at=os.time()}
         run.phase=in_combat and "COMBAT" or "ENGAGING"
-        if not send_own("zabij "..best.id,true) then return end
+        if not send_own(assist and "wesprzyj" or "zabij "..best.id,true) then return end
         local group_members=group.members or {}
         local me
         for _,member in ipairs(group_members) do if member.self==1 or member.self==true then me=member.id end end

@@ -144,7 +144,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.42",
+    version = "0.7.0-beta.43",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -537,16 +537,43 @@ return {
             end
         end
 
-        local function attack_target(p, id, order_now)
+        local function attack_target(p, id, order_now, assist)
             if not valid_id(id) then return false, "Niepoprawne ID celu" end
             safety.attacking=true
-            local ok,err=pcall(ctx.send,ctx,"zabij "..id,true)
+            local ok,err=pcall(ctx.send,ctx,assist and "wesprzyj" or "zabij "..id,true)
             safety.attacking=false
             if not ok then return false,tostring(err) end
             if not safety.dark and not paused and started and order_now then
                 safety.order_party_target(p,id,true)
             end
             return true
+        end
+        -- A generic support is safe only when all local ally attacks agree
+        -- with the approved profile target and no player combat is involved.
+        local function can_assist(id)
+            local me,ids=me_and_group()
+            if not me or not ids or not ready_entities() then return false end
+            local here,entities={},{}
+            for _,m in ipairs((gmcp_api.group() or {}).members or {}) do
+                if bool(m.here) and m.id then here[tostring(m.id)]=true end
+            end
+            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[tostring(e.id)]=e end
+            local own=entities[tostring(me.id)]
+            if not own then return false end
+            for _,state in ipairs(own.states or {}) do
+                if state=="stunned" or state=="casting" then return false end
+            end
+            local enemy=entities[id]
+            if not enemy or enemy.kind~="npc" or enemy.relation~="hostile" or bool(enemy.dead) then return false end
+            local found=false
+            for _,rel in ipairs((gmcp_api.combat() or {}).relations or {}) do
+                local a,b=tostring(rel.attacker),tostring(rel.defender)
+                if here[a] and not ids[b] then
+                    if a==tostring(me.id) or b~=id then return false end
+                    found=true
+                elseif here[b] and not ids[a] and (not entities[a] or entities[a].kind~="npc") then return false end
+            end
+            return found
         end
         local function avoided_npc(p, group_ids)
             if not ready_entities() then return nil end
@@ -1619,7 +1646,10 @@ return {
                     os.time()>=(safety.manual_target_until or 0) then
                     if dry then return end
                     pending_attack={id=tostring(target.id),room=r.id,since=os.time()}
-                    local ok,err=attack_target(p,tostring(target.id),false)
+                    local assist=not current_target and safety.priority_hold
+                        and safety.priority_hold.room==r.id and safety.priority_hold.id==tostring(target.id)
+                        and safety.priority_hold.until_at>os.time() and can_assist(tostring(target.id))
+                    local ok,err=attack_target(p,tostring(target.id),false,assist)
                     if not ok then
                         pending_attack=nil
                         note("AutoExp: nie udalo sie zmienic celu: "..tostring(err),"warn")
@@ -1862,7 +1892,7 @@ return {
             if not safety.ordering and command:match("^rozkaz%s+druzynie%s+zaatakowac%s") then
                 safety.manual_party_until=os.time()+15
             end
-            if command:match("^zabij%s") and not safety.attacking then
+            if (command:match("^zabij%s") or command=="wesprzyj") and not safety.attacking then
                 safety.manual_target_until=os.time()+15
             end
         end)
@@ -2280,7 +2310,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.42 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.43 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2407,7 +2437,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.42"},
+                {"Wersja", "0.7.0-beta.43"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -4016,6 +4046,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot)
             run.phase="COMBAT"
             return
         end
+        local failed=false
         if run.pending_attack and run.pending_attack.room==r.id then
             local pending=run.pending_attack
             if os.time()-pending.at<4 then
@@ -4025,10 +4056,33 @@ function T.new(ctx,patrol_status,integration,changed,Loot)
             if not in_combat then
                 pause("Niepotwierdzony atak na "..pending.id);return
             end
+            failed=pending.id==best.id
+        end
+        local assist=false
+        if failed and in_combat and not active_target and best.relation=="hostile" then
+            local here,own,me={}, {},nil
+            for _,m in ipairs(group.members or {}) do
+                own[m.id]=true
+                if m.here==1 or m.here==true then here[m.id]=true end
+                if m.self==1 or m.self==true then me=m.id end
+            end
+            local entities={}
+            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[e.id]=e end
+            local safe,found=me~=nil and entities[me]~=nil,false
+            for _,state in ipairs(entities[me] and entities[me].states or {}) do
+                if state=="stunned" or state=="casting" then safe=false end
+            end
+            for _,rel in ipairs(combat_state and combat_state.relations or {}) do
+                local a,b=rel.attacker,rel.defender
+                if here[a] and not own[b] then
+                    if a==me or b~=best.id then safe=false else found=true end
+                elseif here[b] and not own[a] and (not entities[a] or entities[a].kind~="npc") then safe=false end
+            end
+            assist=safe and found
         end
         run.pending_attack={room=r.id,id=best.id,at=os.time()}
         run.phase=in_combat and "COMBAT" or "ENGAGING"
-        if not send_own("zabij "..best.id,true) then return end
+        if not send_own(assist and "wesprzyj" or "zabij "..best.id,true) then return end
         local group_members=group.members or {}
         local me
         for _,member in ipairs(group_members) do if member.self==1 or member.self==true then me=member.id end end
@@ -4772,6 +4826,7 @@ function M.defaults(raw)
     local role=M.role(raw.role)
     local c={schema=3,team_broadcast=raw.team_broadcast==true,
         team_orders=raw.team_orders==true,role=role,
+        doctrines=raw.doctrines==true,join_combat=raw.join_combat==true,
         mass=raw.mass==true,mass_min=math.max(2,math.min(5,math.floor(tonumber(raw.mass_min) or 2))),
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
         retreat=raw.retreat==true,minions={},profiles={},
@@ -4924,6 +4979,42 @@ function M.snapshot(api)
     return s
 end
 -- Display-only party snapshot also works before the first combat packet.
+-- Hysteresis: unknown health may never justify dropping survival.
+-- Include the caster in the health policy, but require at least one local ally.
+function M.doctrine(s,current)
+    local allies,low,all_healthy=0,false,true
+    for id,m in pairs(s.members or {}) do
+        if id~=s.self_id then allies=allies+1 end
+        if type(m.hp)~="number" then all_healthy=false
+        else
+            if m.hp<60 then low=true end
+            if m.hp<85 then all_healthy=false end
+        end
+    end
+    if allies==0 then return nil end
+    if low then return "przetrwania" end
+    if current=="przetrwania" and not all_healthy then return current end
+    if not all_healthy and current==nil then return nil end
+    return "wojny"
+end
+-- Standalone join: only confirmed local friendly attacks against living NPCs.
+-- Never use the generic assist command on a foreign or ambiguous fight.
+function M.join_target(s,c)
+    local me=s.members[s.self_id]
+    if not me or not me.hp or me.hp<60 or me.stunned or me.casting
+        or not M.policy(s,c,s.self_id).enabled or s.targets[s.self_id] then return nil end
+    local best
+    for id in pairs(s.members) do
+        local enemy=id~=s.self_id and s.targets[id]
+        local e=enemy and s.enemies[enemy]
+        if e and e.relation=="hostile" and (not e.hp or e.hp>0) then
+            local old=best and s.enemies[best]
+            if not old or (e.hp or 101)<(old.hp or 101)
+                or ((e.hp or 101)==(old.hp or 101) and enemy<best) then best=enemy end
+        end
+    end
+    return best
+end
 function M.party(api)
     local room=api.room()
     if not room then return nil end
@@ -5413,7 +5504,8 @@ function T.new(ctx,M,integration,patrol,changed)
     local S={on=false,phase="WYŁĄCZONA",detail="Automatyka po uruchomieniu jest wyłączona.",
         enabled={true,true,true,true},received={},blocked={0,0,0,0},support={0,0,0,0},
         retreat_until=0,last={},transfers={},pending=nil,barrier=0,destroyed=false,sending=false,
-        actor_ready_at={},health={},threat=nil}
+        actor_ready_at={},health={},threat=nil,
+        doctrine=nil,doctrine_wait=nil,doctrine_retry=0,doctrine_failed=false,join_until=0}
     local E={}
     local function now() return type(getEpoch)=="function" and getEpoch() or os.time() end
     local function notify() if not S.destroyed and changed then changed() end end
@@ -5584,8 +5676,50 @@ function T.new(ctx,M,integration,patrol,changed)
             save()
         end
     end
+    local doctrine_names={wojny="Wojny",przetrwania="Przetrwania",wiedzy="Wiedzy"}
+    local function doctrine_reset()
+        S.doctrine=nil;S.doctrine_wait=nil;S.doctrine_retry=0;S.doctrine_failed=false
+    end
+    local function doctrine_send(cmd)
+        S.sending=true
+        local ok,err=pcall(ctx.send,ctx,cmd,true)
+        S.sending=false
+        if not ok then
+            S.doctrine_wait=nil;S.doctrine_failed=true
+            ctx.log.warn("Doktryny: "..tostring(err))
+        end
+        return ok
+    end
+    local function doctrine_tick(s,t)
+        if not config.doctrines or S.doctrine_failed then return false end
+        local me=s.members[s.self_id]
+        if not me or not me.hp or me.hp<=0 or me.stunned then return false end
+        local has_ally=false
+        for id in pairs(s.members) do if id~=s.self_id then has_ally=true;break end end
+        if not has_ally then return false end
+        local wait=S.doctrine_wait
+        if wait then
+            if t-wait.at<4 then return false end
+            S.doctrine_wait=nil;S.doctrine=nil
+            if wait.kind=="query" then
+                S.doctrine_failed=true;notify();return false
+            end
+        end
+        if t<S.doctrine_retry then return false end
+        if not S.doctrine then
+            S.doctrine_wait={kind="query",at=t}
+            return doctrine_send("doktryna")
+        end
+        local wanted=M.doctrine(s,S.doctrine)
+        if wanted and wanted~=S.doctrine then
+            S.doctrine_wait={kind="set",value=wanted,at=t}
+            S.doctrine_retry=t+10
+            return doctrine_send("doktryna "..wanted)
+        end
+        return false
+    end
     function E.stop(reason)
-        S.on=false;S.pending=nil;S.received={}
+        S.on=false;S.pending=nil;S.received={};doctrine_reset();S.join_until=0
         S.barrier=math.max(S.barrier,now()+3)
         phase("WYŁĄCZONA",reason or "Zatrzymano taktykę.")
     end
@@ -5594,7 +5728,7 @@ function T.new(ctx,M,integration,patrol,changed)
         if value==false or (value==nil and S.on) then E.stop();return true end
         local reason=integration.check(nil)
         if reason then phase("BLOKADA",reason);return false,reason end
-        S.on=true;S.pending=nil;S.barrier=now()+5
+        S.on=true;S.pending=nil;S.barrier=now()+5;doctrine_reset();S.join_until=0
         -- The current, room-validated GMCP snapshot is sufficient to start.
         -- Waiting for three *new* packets can stall protection indefinitely.
         local current=snapshot()
@@ -5661,8 +5795,11 @@ function T.new(ctx,M,integration,patrol,changed)
     end
     function E.option(key,value)
         if S.destroyed then return false end
-        if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass" then
-            config[key]=value==true;save();notify();return true
+        if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass"
+            or key=="doctrines" or key=="join_combat" then
+            config[key]=value==true
+            if key=="doctrines" then doctrine_reset() end
+            save();notify();return true
         end
         return false
     end
@@ -5680,7 +5817,11 @@ function T.new(ctx,M,integration,patrol,changed)
     function E.status()
         return {on=S.on,phase=S.phase,detail=S.detail,pending=S.pending and S.pending.kind,
             threat=S.threat,ambiguous=S.ambiguous,team_orders=config.team_orders,
-            team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass}
+            team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass,
+            doctrines=config.doctrines,join_combat=config.join_combat,
+            doctrine=S.doctrine and doctrine_names[S.doctrine] or nil,
+            doctrine_detail=S.doctrine_failed and "Brak potwierdzenia; przełącz Doktryny ponownie."
+                or S.doctrine_wait and "Oczekuję na potwierdzenie" or nil}
     end
     local function invalid_room()
         S.received={};S.pending=nil;S.health={};S.threat=nil
@@ -5758,6 +5899,21 @@ function T.new(ctx,M,integration,patrol,changed)
             suppress_attack=true
         end
         local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
+        -- Life-saving formation actions take precedence. Doctrine selection is
+        -- independent of formation cooldown and also runs during recovery.
+        if (not d or d.kind=="support" or d.kind=="team_attack") and doctrine_tick(s,t) then return end
+        if not d and config.join_combat and not xp.started and not xp.defensive_only
+            and t>=S.join_until and not (S.threat and S.threat.level=="critical") then
+            local target=M.join_target(s,config)
+            if target then
+                S.join_until=t+5
+                S.sending=true
+                local ok,err=pcall(ctx.send,ctx,"zabij "..target,true)
+                S.sending=false
+                phase(ok and "PRÓBA" or "BŁĄD",ok and "Dołączam do walki drużyny." or tostring(err))
+                return
+            end
+        end
         if not d then
             local detail=S.ambiguous and "Niejednoznaczne pachołki: wymagane jawne przypisanie do P1/P2."
                 or config.team_orders and s.leader~=s.self_id and "Rozkazy graczom czekają: nie prowadzisz drużyny."
@@ -5845,6 +6001,16 @@ function T.new(ctx,M,integration,patrol,changed)
     ctx:on("sysDataSendRequest",function(_,command)
         if S.sending or (patrol.issuing_attack_order and patrol.issuing_attack_order()) then return end
         local text=tostring(command or ""):lower():gsub("^%s+","")
+        if text:match("^zabij%s") or text:match("^wesprzyj%s*$") then
+            S.join_until=now()+15
+        end
+        local manual_doctrine=text:match("^doktryna%s+(%a+)%s*$")
+        if doctrine_names[manual_doctrine] then
+            S.doctrine_wait={kind="set",value=manual_doctrine,at=now()}
+            S.doctrine_retry=now()+10;S.doctrine_failed=false
+        elseif text:match("^doktryna%s*$") then
+            S.doctrine_wait={kind="query",at=now()};S.doctrine_failed=false
+        end
         local manual=M.manual(command,snapshot(),config)
         if manual then
             local t=now()
@@ -5899,7 +6065,21 @@ function T.new(ctx,M,integration,patrol,changed)
             phase("RĘCZNIE","Ręczny manewr: czekam na odnowienie, automatyka nadal działa.")
         end
     end)
+    local function doctrine_confirm(value)
+        if not doctrine_names[value] then return end
+        S.doctrine=value;S.doctrine_wait=nil;S.doctrine_retry=0;S.doctrine_failed=false;notify();schedule()
+    end
+    ctx:trigger([[^Kierujesz sie Doktryna (Wojny|Przetrwania|Wiedzy)\..*$]],function()
+        doctrine_confirm(tostring(matches and matches[2] or ""):lower())
+    end)
+    ctx:trigger([[^Przyjmujesz Doktryne (Wojny|Przetrwania|Wiedzy),.*$]],function()
+        doctrine_confirm(tostring(matches and matches[2] or ""):lower())
+    end)
     if type(ctx.trigger_exact)=="function" then
+        ctx:trigger_exact("Ta doktryna jest juz aktywna.",function()
+            local wait=S.doctrine_wait
+            if wait and wait.kind=="set" and now()-wait.at<=4 then doctrine_confirm(wait.value) end
+        end)
         for _,text in ipairs({"Jestes gotowa do zmiany w szyku.","Jestes gotowy do zmiany w szyku.",
             "Jestes gotowa do kolejnej zmiany w szyku.","Jestes gotowy do kolejnej zmiany w szyku."}) do
             ctx:trigger_exact(text,function()
@@ -6210,8 +6390,16 @@ function H.new(ctx,patrol,tactics,stop)
                     nil,key=="team_orders" and ICON.party or key=="team_broadcast" and ICON.shield
                         or key=="retreat" and ICON.back or ICON.safety)
             end
+            toggle("Doktryny",ts.doctrines,function() tactics.option("doctrines",not ts.doctrines) end,
+                "Przetrwania <60%, Wojny od 85% HP",ICON.star)
+            if ts.doctrines then
+                add("Doktryna: "..(ts.doctrine or "nieznana"),nil,P.lavender,"hint")
+                if ts.doctrine_detail then add(ts.doctrine_detail,nil,P.muted,"hint") end
+            end
+            toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
+                "Poza patrolem: dołącz do celu sojusznika",ICON.attack)
             add("Stan silnika: "..ts.phase,nil,P.muted)
-            note="Zaawansowane opcje zmieniają manewry osłony, nie komendy ataku."
+            note="Doktryny i dołączanie działają przy aktywnej automatyce ochrony."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -6381,7 +6569,7 @@ function H.new(ctx,patrol,tactics,stop)
         nav("party",ICON.party,"Drużyna",widths[1],nil)
         -- Status LED is visible even with the dropdown closed. The pilot
         -- cares about AUTO on/off, not a tiny grey-on-grey shield glyph.
-        nav("tactics","●","Ochrona",widths[2],tacticscolor)
+        nav("tactics","●","Taktyka",widths[2],tacticscolor)
         nav("areas",ICON.area,st.tower and "Wieża" or "Expowiska",widths[3],xpcolor)
         widget("pause",self.root,right,y,cw-3,bh,
             (not st.started or st.paused) and ICON.play or ICON.pause,

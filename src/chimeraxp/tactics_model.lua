@@ -57,6 +57,7 @@ function M.defaults(raw)
     local role=M.role(raw.role)
     local c={schema=3,team_broadcast=raw.team_broadcast==true,
         team_orders=raw.team_orders==true,role=role,
+        doctrines=raw.doctrines==true,join_combat=raw.join_combat==true,
         mass=raw.mass==true,mass_min=math.max(2,math.min(5,math.floor(tonumber(raw.mass_min) or 2))),
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
         retreat=raw.retreat==true,minions={},profiles={},
@@ -209,6 +210,42 @@ function M.snapshot(api)
     return s
 end
 -- Display-only party snapshot also works before the first combat packet.
+-- Hysteresis: unknown health may never justify dropping survival.
+-- Include the caster in the health policy, but require at least one local ally.
+function M.doctrine(s,current)
+    local allies,low,all_healthy=0,false,true
+    for id,m in pairs(s.members or {}) do
+        if id~=s.self_id then allies=allies+1 end
+        if type(m.hp)~="number" then all_healthy=false
+        else
+            if m.hp<60 then low=true end
+            if m.hp<85 then all_healthy=false end
+        end
+    end
+    if allies==0 then return nil end
+    if low then return "przetrwania" end
+    if current=="przetrwania" and not all_healthy then return current end
+    if not all_healthy and current==nil then return nil end
+    return "wojny"
+end
+-- Standalone join: only confirmed local friendly attacks against living NPCs.
+-- Never use the generic assist command on a foreign or ambiguous fight.
+function M.join_target(s,c)
+    local me=s.members[s.self_id]
+    if not me or not me.hp or me.hp<60 or me.stunned or me.casting
+        or not M.policy(s,c,s.self_id).enabled or s.targets[s.self_id] then return nil end
+    local best
+    for id in pairs(s.members) do
+        local enemy=id~=s.self_id and s.targets[id]
+        local e=enemy and s.enemies[enemy]
+        if e and e.relation=="hostile" and (not e.hp or e.hp>0) then
+            local old=best and s.enemies[best]
+            if not old or (e.hp or 101)<(old.hp or 101)
+                or ((e.hp or 101)==(old.hp or 101) and enemy<best) then best=enemy end
+        end
+    end
+    return best
+end
 function M.party(api)
     local room=api.room()
     if not room then return nil end

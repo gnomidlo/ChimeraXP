@@ -234,8 +234,16 @@ function H.new(ctx,patrol,tactics,stop)
                     nil,key=="team_orders" and ICON.party or key=="team_broadcast" and ICON.shield
                         or key=="retreat" and ICON.back or ICON.safety)
             end
+            toggle("Doktryny",ts.doctrines,function() tactics.option("doctrines",not ts.doctrines) end,
+                "Przetrwania <60%, Wojny od 85% HP",ICON.star)
+            if ts.doctrines then
+                add("Doktryna: "..(ts.doctrine or "nieznana"),nil,P.lavender,"hint")
+                if ts.doctrine_detail then add(ts.doctrine_detail,nil,P.muted,"hint") end
+            end
+            toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
+                "Poza patrolem: dołącz do celu sojusznika",ICON.attack)
             add("Stan silnika: "..ts.phase,nil,P.muted)
-            note="Zaawansowane opcje zmieniają manewry osłony, nie komendy ataku."
+            note="Doktryny i dołączanie działają przy aktywnej automatyce ochrony."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -405,7 +413,7 @@ function H.new(ctx,patrol,tactics,stop)
         nav("party",ICON.party,"Drużyna",widths[1],nil)
         -- Status LED is visible even with the dropdown closed. The pilot
         -- cares about AUTO on/off, not a tiny grey-on-grey shield glyph.
-        nav("tactics","●","Ochrona",widths[2],tacticscolor)
+        nav("tactics","●","Taktyka",widths[2],tacticscolor)
         nav("areas",ICON.area,st.tower and "Wieża" or "Expowiska",widths[3],xpcolor)
         widget("pause",self.root,right,y,cw-3,bh,
             (not st.started or st.paused) and ICON.play or ICON.pause,
