@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.45",
+    version = "0.7.0-beta.46",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -866,9 +866,22 @@ return {
             "odloz zlamane bronie",
             "odloz zniszczone zbroje",
         }
+        local function interrupt_loot_for_combat()
+            if not loot_run or not started or paused or loot_run.origin~=room_id() then return false end
+            local _, group_ids=me_and_group()
+            local active=combat_status(group_ids)
+            if active~=true then return false end
+            if loot_timer then ctx:cancel(loot_timer);loot_timer=nil end
+            loot_run=nil
+            post_combat_at=nil
+            announce("COMBAT")
+            note("AutoExp: przerywam zbieranie - druzyna nadal walczy.")
+            return true
+        end
         local function next_counted_loot(run)
             loot_timer = nil
             if loot_run ~= run or not started or paused then return end
+            if interrupt_loot_for_combat() then queue(0);return end
             if room_id() ~= run.origin then
                 pause("Lupy: pokoj zmienil sie podczas zbierania")
                 return
@@ -936,6 +949,7 @@ return {
             local run = loot_run
             if not run or run.phase ~= "COUNTING" or not started or paused
                 or room_id() ~= run.origin then return end
+            if interrupt_loot_for_combat() then queue(0);return end
             if loot_timer then ctx:cancel(loot_timer); loot_timer = nil end
             run.count, run.corpse, run.item, run.phase = count, 1, 1, "GROUND"
             note("AutoExp LUP: policzono " .. count .. " cial.")
@@ -1599,8 +1613,8 @@ return {
             end
             if active == nil then announce("WAIT_COMBAT"); return end
             if loot_run then
-                announce("LOOTING")
-                return
+                if active then interrupt_loot_for_combat()
+                else announce("LOOTING");return end
             end
             if not ready_entities() then
                 announce("WAIT_ENTITIES")
@@ -2073,7 +2087,10 @@ return {
             if fatigue_rest then fatigue_rest.fresh=true end
             queue(0)
         end)
-        ctx:on("chimera.combat.state", function() queue(0) end)
+        ctx:on("chimera.combat.state", function()
+            interrupt_loot_for_combat()
+            queue(0)
+        end)
         ctx:on("chimera.group.state", function(packet)
             local ids = {}
             for _, member in ipairs(packet and packet.members or {}) do
@@ -2350,7 +2367,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.45 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.46 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2477,7 +2494,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.45"},
+                {"Wersja", "0.7.0-beta.46"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
