@@ -413,19 +413,20 @@ function T.new(ctx,M,integration,patrol,changed)
         local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
         -- Life-saving formation actions take precedence. Doctrine selection is
         -- independent of formation cooldown and also runs during recovery.
-        if (not d or d.kind=="support" or d.kind=="team_attack") and doctrine_tick(s,t) then return end
-        if not d and config.join_combat and not xp.started and not xp.defensive_only
+        local routine=not d or d.kind=="support" or d.kind=="team_attack"
+        if routine and config.join_combat and not xp.started and not xp.defensive_only
             and t>=S.join_until and not (S.threat and S.threat.level=="critical") then
             local target=M.join_target(s,config)
             if target then
                 S.join_until=t+5
                 S.sending=true
-                local ok,err=pcall(ctx.send,ctx,"zabij "..target,true)
+                local ok,err=pcall(ctx.send,ctx,"wesprzyj",true)
                 S.sending=false
                 phase(ok and "PRÓBA" or "BŁĄD",ok and "Dołączam do walki drużyny." or tostring(err))
                 return
             end
         end
+        if routine and doctrine_tick(s,t) then return end
         if not d then
             local detail=S.ambiguous and "Niejednoznaczne pachołki: wymagane jawne przypisanie do P1/P2."
                 or config.team_orders and s.leader~=s.self_id and "Rozkazy graczom czekają: nie prowadzisz drużyny."

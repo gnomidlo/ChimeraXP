@@ -48,7 +48,7 @@ return function(module)
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
         local base_party=patrol.party_attack_enabled
-        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot)
+        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target)
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
         local function tower_status()

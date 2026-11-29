@@ -5,8 +5,56 @@ factories["safety"] = function()
 -- Session-local evidence for navigating without a current exit list.
 -- A directed edge is confirmed only after observing both ends of a move.
 local S = {}
+-- Generic assist is deliberately independent of the preferred attack target.
+-- Only a real, local party PvE fight qualifies; every possible opponent must
+-- be permitted by the current patrol. Incoming attacks count too.
+function S.assist_target(api,allowed)
+    local room,group,packet,combat=api.room(),api.group(),api.entities(),api.combat()
+    if not room or not group or not packet or not combat
+        or packet.room~=room.id or combat.room~=room.id
+        or type(combat.relations)~="table" then return nil end
+    local function yes(v) return v==true or v==1 or v=="1" end
+    local own,here,entities,me={},{},{},nil
+    for _,e in ipairs(packet.entities or {}) do
+        if e.id then entities[tostring(e.id)]=e end
+    end
+    for _,m in ipairs(group.members or {}) do
+        if m.id then
+            local id=tostring(m.id)
+            own[id]=true
+            if yes(m.here) and entities[id] then here[id]=true end
+            if yes(m.self) then me=id end
+        end
+    end
+    local self=me and entities[me]
+    if not self or yes(self.dead) then return nil end
+    here[me]=true
+    for _,state in ipairs(self.states or {}) do
+        if state=="stunned" or state=="casting" then return nil end
+    end
+    local outgoing,incoming
+    for _,rel in ipairs(combat.relations) do
+        local a,b=tostring(rel.attacker),tostring(rel.defender)
+        if a==me then return nil end
+        if here[a] or here[b] then
+            if own[a] and own[b] then return nil end
+            local ally,enemy=here[a] and a or b,here[a] and b or a
+            local e=entities[enemy]
+            if not e or own[enemy] or e.kind~="npc" or yes(e.dead)
+                or (tonumber(e.hp) and tonumber(e.hp)<=0)
+                or (e.relation~="hostile" and e.relation~="neutral")
+                or e.group_role=="leader" or e.group_role=="member"
+                or (allowed and not allowed(e)) then return nil end
+            if ally~=me then
+                if here[a] then outgoing=outgoing or enemy
+                else incoming=incoming or enemy end
+            end
+        end
+    end
+    return outgoing or incoming
+end
 function S.new()
-    local s = {edges={}, visited={}, skipped={}}
+    local s = {edges={}, visited={}, skipped={}, assist_target=S.assist_target}
     function s.observe(r)
         if not r or not r.id then return end
         local key = r.key or r.id
@@ -144,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.44",
+    version = "0.7.0-beta.45",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -548,32 +596,10 @@ return {
             end
             return true
         end
-        -- A generic support is safe only when all local ally attacks agree
-        -- with the approved profile target and no player combat is involved.
-        local function can_assist(id)
-            local me,ids=me_and_group()
-            if not me or not ids or not ready_entities() then return false end
-            local here,entities={},{}
-            for _,m in ipairs((gmcp_api.group() or {}).members or {}) do
-                if bool(m.here) and m.id then here[tostring(m.id)]=true end
-            end
-            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[tostring(e.id)]=e end
-            local own=entities[tostring(me.id)]
-            if not own then return false end
-            for _,state in ipairs(own.states or {}) do
-                if state=="stunned" or state=="casting" then return false end
-            end
-            local enemy=entities[id]
-            if not enemy or enemy.kind~="npc" or enemy.relation~="hostile" or bool(enemy.dead) then return false end
-            local found=false
-            for _,rel in ipairs((gmcp_api.combat() or {}).relations or {}) do
-                local a,b=tostring(rel.attacker),tostring(rel.defender)
-                if here[a] and not ids[b] then
-                    if a==tostring(me.id) or b~=id then return false end
-                    found=true
-                elseif here[b] and not ids[a] and (not entities[a] or entities[a].kind~="npc") then return false end
-            end
-            return found
+        local function assist_target(p)
+            return safety.assist_target(gmcp_api,function(enemy)
+                return contains(enemy.name,p.targets) and not contains(enemy.name,p.avoid)
+            end)
         end
         local function avoided_npc(p, group_ids)
             if not ready_entities() then return nil end
@@ -1612,7 +1638,7 @@ return {
                 post_combat_at = nil
                 announce("COMBAT")
                 if pending_attack and pending_attack.room==r.id then
-                    if tostring(pending_attack.id)==current_target then
+                    if current_target and (pending_attack.assist or tostring(pending_attack.id)==current_target) then
                         -- GMCP confirmed that our attack actually switched.
                         pending_attack=nil
                         safety.priority_hold=nil
@@ -1620,8 +1646,11 @@ return {
                         and not pending_attack.blocked then
                         -- Keep the actual party focus while waiting, but do not
                         -- send a second 'zabij' until this one has settled.
-                        safety.order_party_target(p,current_target,false)
+                        if not pending_attack.assist then safety.order_party_target(p,current_target,false) end
                         return
+                    elseif pending_attack.assist then
+                        -- A generic assist may be retried if the fight is still live.
+                        pending_attack=nil
                     else
                         -- Interception / missing confirmation is NOT a reason to
                         -- flee. The current combat stays in charge for 15 s.
@@ -1642,14 +1671,24 @@ return {
                         safety.priority_hold=nil
                     end
                 end
+                if not current_target and os.time()>=(safety.manual_target_until or 0) then
+                    local ally_target=assist_target(p)
+                    if ally_target then
+                        if dry then return end
+                        pending_attack={id=ally_target,room=r.id,since=os.time(),assist=true}
+                        local ok,err=attack_target(p,ally_target,false,true)
+                        if not ok then
+                            pending_attack=nil
+                            note("AutoExp: nie udalo sie wesprzec druzyny: "..tostring(err),"warn")
+                        end
+                        return
+                    end
+                end
                 if target and tostring(target.id)~=current_target and
                     os.time()>=(safety.manual_target_until or 0) then
                     if dry then return end
                     pending_attack={id=tostring(target.id),room=r.id,since=os.time()}
-                    local assist=not current_target and safety.priority_hold
-                        and safety.priority_hold.room==r.id and safety.priority_hold.id==tostring(target.id)
-                        and safety.priority_hold.until_at>os.time() and can_assist(tostring(target.id))
-                    local ok,err=attack_target(p,tostring(target.id),false,assist)
+                    local ok,err=attack_target(p,tostring(target.id),false)
                     if not ok then
                         pending_attack=nil
                         note("AutoExp: nie udalo sie zmienic celu: "..tostring(err),"warn")
@@ -1664,6 +1703,7 @@ return {
                 return
             end
             if phase == "COMBAT" then
+                if pending_attack and pending_attack.assist then pending_attack=nil end
                 post_combat_at = os.time()
                 announce("POST_COMBAT")
             end
@@ -2310,7 +2350,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.44 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.45 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2437,7 +2477,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.44"},
+                {"Wersja", "0.7.0-beta.45"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3273,7 +3313,7 @@ return {
         end
         return {
             status=status,
-            issuing_attack_order=function() return safety.ordering==true end,
+            issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
                 local p=profile()
                 return p and p.partyAttack==true or false
@@ -3494,7 +3534,7 @@ local function frontier(rooms,current)
     return best
 end
 
-function T.new(ctx,patrol_status,integration,changed,Loot)
+function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
     local gmcp_api,mapper,walker=ctx:use("gmcp"),ctx:use("mapper"),ctx:use("walker")
     local config=ctx:saved("tower",{})
     if type(config)~="table" then config={} end
@@ -4042,47 +4082,41 @@ function T.new(ctx,patrol_status,integration,changed,Loot)
         for _,e in ipairs(enemies_list) do if e.id==active_target then actual=e;break end end
         if actual then
             -- Shield interception: keep the confirmed target instead of spamming 'zabij'.
+            local assisted=run.pending_attack and run.pending_attack.assist
             run.pending_attack=nil
             run.phase="COMBAT"
+            if assisted and config.partyAttack then
+                local me
+                for _,m in ipairs(group.members or {}) do
+                    if m.self==1 or m.self==true then me=m.id;break end
+                end
+                if me and tostring(group.leader)==tostring(me) then
+                    send_own("rozkaz druzynie zaatakowac "..actual.id,true)
+                end
+            end
             return
         end
-        local failed=false
         if run.pending_attack and run.pending_attack.room==r.id then
             local pending=run.pending_attack
             if os.time()-pending.at<4 then
                 run.phase="ENGAGING";queue(1);return
             end
             run.pending_attack=nil
-            if not in_combat then
+            if not in_combat and not pending.assist then
                 pause("Niepotwierdzony atak na "..pending.id);return
             end
-            failed=pending.id==best.id
         end
-        local assist=false
-        if failed and in_combat and not active_target and best.relation=="hostile" then
-            local here,own,me={}, {},nil
-            for _,m in ipairs(group.members or {}) do
-                own[m.id]=true
-                if m.here==1 or m.here==true then here[m.id]=true end
-                if m.self==1 or m.self==true then me=m.id end
-            end
-            local entities={}
-            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[e.id]=e end
-            local safe,found=me~=nil and entities[me]~=nil,false
-            for _,state in ipairs(entities[me] and entities[me].states or {}) do
-                if state=="stunned" or state=="casting" then safe=false end
-            end
-            for _,rel in ipairs(combat_state and combat_state.relations or {}) do
-                local a,b=rel.attacker,rel.defender
-                if here[a] and not own[b] then
-                    if a==me or b~=best.id then safe=false else found=true end
-                elseif here[b] and not own[a] and (not entities[a] or entities[a].kind~="npc") then safe=false end
-            end
-            assist=safe and found
+        local ally_target
+        if in_combat and not active_target and assist_target then
+            local eligible={}
+            for _,e in ipairs(enemies_list) do eligible[e.id]=true end
+            ally_target=assist_target(gmcp_api,function(e) return eligible[e.id]==true end)
         end
-        run.pending_attack={room=r.id,id=best.id,at=os.time()}
+        run.pending_attack={room=r.id,id=ally_target or best.id,at=os.time(),assist=ally_target~=nil}
         run.phase=in_combat and "COMBAT" or "ENGAGING"
-        if not send_own(assist and "wesprzyj" or "zabij "..best.id,true) then return end
+        if not send_own(ally_target and "wesprzyj" or "zabij "..best.id,true) then return end
+        -- Wait for the server's actual target before ordering the team.
+        if ally_target then queue(1);return end
         local group_members=group.members or {}
         local me
         for _,member in ipairs(group_members) do if member.self==1 or member.self==true then me=member.id end end
@@ -4914,7 +4948,7 @@ function M.snapshot(api)
         local id=M.id(e.id)
         if id then
             s.entities[id]={id=id,name=tostring(e.name or id),kind=e.kind,relation=e.relation,
-                hp=pct(e.hp,e.maxhp),stunned=false,casting=false}
+                hp=pct(e.hp,e.maxhp),dead=yes(e.dead),stunned=false,casting=false}
             for _,v in ipairs(e.states or {}) do if v=="stunned" then s.entities[id].stunned=true elseif v=="casting" then s.entities[id].casting=true end end
             if yes(e.self) or e.relation=="self" then s.self_id=id end
         end
@@ -4997,23 +5031,24 @@ function M.doctrine(s,current)
     if not all_healthy and current==nil then return nil end
     return "wojny"
 end
--- Standalone join: only confirmed local friendly attacks against living NPCs.
--- Never use the generic assist command on a foreign or ambiguous fight.
+-- Standalone assist: any local party PvE engagement qualifies, not just a
+-- specific outgoing target. The server chooses whom we support.
 function M.join_target(s,c)
     local me=s.members[s.self_id]
     if not me or not me.hp or me.hp<60 or me.stunned or me.casting
         or not M.policy(s,c,s.self_id).enabled or s.targets[s.self_id] then return nil end
-    local best
+    local candidate
     for id in pairs(s.members) do
-        local enemy=id~=s.self_id and s.targets[id]
-        local e=enemy and s.enemies[enemy]
-        if e and e.relation=="hostile" and (not e.hp or e.hp>0) then
-            local old=best and s.enemies[best]
-            if not old or (e.hp or 101)<(old.hp or 101)
-                or ((e.hp or 101)==(old.hp or 101) and enemy<best) then best=enemy end
+        if id~=s.self_id then
+            local enemy=s.targets[id]
+            if enemy and s.enemies[enemy] then candidate=candidate or enemy end
+            for _,a in ipairs(s.attackers[id] or {}) do candidate=candidate or a end
         end
     end
-    return best
+    for _,e in pairs(s.enemies) do
+        if e.dead or (e.hp and e.hp<=0) or (e.relation~="hostile" and e.relation~="neutral") then return nil end
+    end
+    return candidate
 end
 function M.party(api)
     local room=api.room()
@@ -5901,19 +5936,20 @@ function T.new(ctx,M,integration,patrol,changed)
         local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
         -- Life-saving formation actions take precedence. Doctrine selection is
         -- independent of formation cooldown and also runs during recovery.
-        if (not d or d.kind=="support" or d.kind=="team_attack") and doctrine_tick(s,t) then return end
-        if not d and config.join_combat and not xp.started and not xp.defensive_only
+        local routine=not d or d.kind=="support" or d.kind=="team_attack"
+        if routine and config.join_combat and not xp.started and not xp.defensive_only
             and t>=S.join_until and not (S.threat and S.threat.level=="critical") then
             local target=M.join_target(s,config)
             if target then
                 S.join_until=t+5
                 S.sending=true
-                local ok,err=pcall(ctx.send,ctx,"zabij "..target,true)
+                local ok,err=pcall(ctx.send,ctx,"wesprzyj",true)
                 S.sending=false
                 phase(ok and "PRÓBA" or "BŁĄD",ok and "Dołączam do walki drużyny." or tostring(err))
                 return
             end
         end
+        if routine and doctrine_tick(s,t) then return end
         if not d then
             local detail=S.ambiguous and "Niejednoznaczne pachołki: wymagane jawne przypisanie do P1/P2."
                 or config.team_orders and s.leader~=s.self_id and "Rozkazy graczom czekają: nie prowadzisz drużyny."
@@ -6979,7 +7015,7 @@ return function(module)
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
         local base_party=patrol.party_attack_enabled
-        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot)
+        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target)
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
         local function tower_status()

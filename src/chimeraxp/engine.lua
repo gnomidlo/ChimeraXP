@@ -88,7 +88,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.44",
+    version = "0.7.0-beta.45",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -492,32 +492,10 @@ return {
             end
             return true
         end
-        -- A generic support is safe only when all local ally attacks agree
-        -- with the approved profile target and no player combat is involved.
-        local function can_assist(id)
-            local me,ids=me_and_group()
-            if not me or not ids or not ready_entities() then return false end
-            local here,entities={},{}
-            for _,m in ipairs((gmcp_api.group() or {}).members or {}) do
-                if bool(m.here) and m.id then here[tostring(m.id)]=true end
-            end
-            for _,e in ipairs(gmcp_api.entities().entities or {}) do entities[tostring(e.id)]=e end
-            local own=entities[tostring(me.id)]
-            if not own then return false end
-            for _,state in ipairs(own.states or {}) do
-                if state=="stunned" or state=="casting" then return false end
-            end
-            local enemy=entities[id]
-            if not enemy or enemy.kind~="npc" or enemy.relation~="hostile" or bool(enemy.dead) then return false end
-            local found=false
-            for _,rel in ipairs((gmcp_api.combat() or {}).relations or {}) do
-                local a,b=tostring(rel.attacker),tostring(rel.defender)
-                if here[a] and not ids[b] then
-                    if a==tostring(me.id) or b~=id then return false end
-                    found=true
-                elseif here[b] and not ids[a] and (not entities[a] or entities[a].kind~="npc") then return false end
-            end
-            return found
+        local function assist_target(p)
+            return safety.assist_target(gmcp_api,function(enemy)
+                return contains(enemy.name,p.targets) and not contains(enemy.name,p.avoid)
+            end)
         end
         local function avoided_npc(p, group_ids)
             if not ready_entities() then return nil end
@@ -1556,7 +1534,7 @@ return {
                 post_combat_at = nil
                 announce("COMBAT")
                 if pending_attack and pending_attack.room==r.id then
-                    if tostring(pending_attack.id)==current_target then
+                    if current_target and (pending_attack.assist or tostring(pending_attack.id)==current_target) then
                         -- GMCP confirmed that our attack actually switched.
                         pending_attack=nil
                         safety.priority_hold=nil
@@ -1564,8 +1542,11 @@ return {
                         and not pending_attack.blocked then
                         -- Keep the actual party focus while waiting, but do not
                         -- send a second 'zabij' until this one has settled.
-                        safety.order_party_target(p,current_target,false)
+                        if not pending_attack.assist then safety.order_party_target(p,current_target,false) end
                         return
+                    elseif pending_attack.assist then
+                        -- A generic assist may be retried if the fight is still live.
+                        pending_attack=nil
                     else
                         -- Interception / missing confirmation is NOT a reason to
                         -- flee. The current combat stays in charge for 15 s.
@@ -1586,14 +1567,24 @@ return {
                         safety.priority_hold=nil
                     end
                 end
+                if not current_target and os.time()>=(safety.manual_target_until or 0) then
+                    local ally_target=assist_target(p)
+                    if ally_target then
+                        if dry then return end
+                        pending_attack={id=ally_target,room=r.id,since=os.time(),assist=true}
+                        local ok,err=attack_target(p,ally_target,false,true)
+                        if not ok then
+                            pending_attack=nil
+                            note("AutoExp: nie udalo sie wesprzec druzyny: "..tostring(err),"warn")
+                        end
+                        return
+                    end
+                end
                 if target and tostring(target.id)~=current_target and
                     os.time()>=(safety.manual_target_until or 0) then
                     if dry then return end
                     pending_attack={id=tostring(target.id),room=r.id,since=os.time()}
-                    local assist=not current_target and safety.priority_hold
-                        and safety.priority_hold.room==r.id and safety.priority_hold.id==tostring(target.id)
-                        and safety.priority_hold.until_at>os.time() and can_assist(tostring(target.id))
-                    local ok,err=attack_target(p,tostring(target.id),false,assist)
+                    local ok,err=attack_target(p,tostring(target.id),false)
                     if not ok then
                         pending_attack=nil
                         note("AutoExp: nie udalo sie zmienic celu: "..tostring(err),"warn")
@@ -1608,6 +1599,7 @@ return {
                 return
             end
             if phase == "COMBAT" then
+                if pending_attack and pending_attack.assist then pending_attack=nil end
                 post_combat_at = os.time()
                 announce("POST_COMBAT")
             end
@@ -2254,7 +2246,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.44 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.45 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2381,7 +2373,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.44"},
+                {"Wersja", "0.7.0-beta.45"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3217,7 +3209,7 @@ return {
         end
         return {
             status=status,
-            issuing_attack_order=function() return safety.ordering==true end,
+            issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
                 local p=profile()
                 return p and p.partyAttack==true or false
