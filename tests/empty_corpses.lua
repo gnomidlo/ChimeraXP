@@ -92,4 +92,33 @@ for _,mode in ipairs({"stop","room","error"}) do
     assert(#h.sent==sent,"ground queue stops on "..mode)
     h.dispose()
 end
+-- A kill may briefly clear Combat.State before the next enemy relation
+-- arrives. The player has no outgoing attack; only a retainer is fighting.
+-- Neither counting nor a paced loot queue may prevent joining that fight.
+for _,mode in ipairs({"counting","taking","late_count"}) do
+    local h=fixture({"bronie","zbroje","kamienie"})
+    leave_without_corpse(h)
+    if mode=="taking" then h.triggers[EMPTY]() end
+    h.p.entities.entities[#h.p.entities.entities+1]={
+        id="enemy2",name="Goblin",kind="npc",relation="hostile",hp=823,maxhp=1380}
+    h.p.combat.primary=""
+    h.p.combat.relations={{attacker="petone",defender="enemy2"},
+        {attacker="enemy2",defender="petone"}}
+    local before=#h.sent
+    if mode=="late_count" then h.triggers[EMPTY]()
+    else h.emit("chimera.combat.state",h.p.combat) end
+    h.emit("chimera.room.entities",h.p.entities)
+    h.advance(1.2)
+    assert(h.api.status().phase=="COMBAT","party fight interrupts loot: "..mode)
+    assert(h.sent[before+1]=="wesprzyj","join surviving retainer fight before taking loot: "..mode.." / "..table.concat(h.sent,", "))
+    h.triggers[EMPTY]()
+    h.advance(5)
+    for i=before+1,#h.sent do
+        assert(not h.sent[i]:match("^wez ") and not h.sent[i]:match("^odloz "),
+            "no more loot commands while combat is active")
+    end
+    assert(h.api.status().started and not h.api.status().paused)
+    h.dispose()
+end
+print("PASS party combat interrupts corpse counting and active collection; assist after kill")
 print("PASS ground and corpse loot: ordered categories, zero corpses, pacing, duplicate replies, STOP, room guards and send failure")
