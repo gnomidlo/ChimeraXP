@@ -1,3 +1,10 @@
+## 0.7.0-beta.46 — Wsparcie drużyny ma pierwszeństwo przed łupami
+
+- Klasyczny AutoEXP przerywa liczenie ciał i zbieranie, gdy aktualny Combat.State potwierdzi walkę członka drużyny. Nie wysyła kolejnych poleceń łupów i wraca do oceny walki, w tym `wesprzyj` przy braku własnego celu.
+- Sprawdzenie również przed obsługą odpowiedzi liczenia i każdym kolejnym krokiem zbierania, aby uniknąć blokady przy różnych kolejnościach komunikatów.
+- Nie zmieniono ograniczeń ręcznych decyzji, odwrotu, filtrów PvE ani opcji dołączania przy zatrzymanym EXP.
+- Regresja: po poprzednim zabiciu w walce pozostaje pachołek, gracz nie ma celu, a zbieranie już się rozpoczęło.
+
 ## 0.7.0-beta.45 — Wesprzyj przed wyborem celu
 
 - AutoExp i Wieża najpierw używają `wesprzyj`, gdy lokalna drużyna już walczy z dozwolonym NPC, a postać nie ma własnego ataku. Nie wymagają zgodności celów sojuszników ani uprzedniej porażki `zabij`.
