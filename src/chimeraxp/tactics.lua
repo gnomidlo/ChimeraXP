@@ -515,7 +515,7 @@ function T.new(ctx,M,integration,patrol,changed)
         if S.sending or (patrol.issuing_attack_order and patrol.issuing_attack_order()) then return end
         local text=tostring(command or ""):lower():gsub("^%s+","")
         if text:match("^zabij%s") or text:match("^wesprzyj%s*$") then
-            S.join_until=now()+15
+            S.join_until=now()+3
         end
         local manual_doctrine=text:match("^doktryna%s+(%a+)%s*$")
         if doctrine_names[manual_doctrine] then

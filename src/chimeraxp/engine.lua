@@ -88,7 +88,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.45",
+    version = "0.7.0-beta.46",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -493,8 +493,10 @@ return {
             return true
         end
         local function assist_target(p)
+            -- Profile targets govern starting fights, not supporting an
+            -- ally already engaged with a local NPC. Explicit avoid still wins.
             return safety.assist_target(gmcp_api,function(enemy)
-                return contains(enemy.name,p.targets) and not contains(enemy.name,p.avoid)
+                return not contains(enemy.name,p.avoid)
             end)
         end
         local function avoided_npc(p, group_ids)
@@ -690,7 +692,7 @@ return {
             patrol_leg=nil
             safety.generation=(safety.generation or 0)+1
             safety.dark,safety.awaiting,safety.manual_at,safety.manual_target_until=nil,nil,nil,nil
-            safety.after_walk,safety.swim_until,safety.hp_since,safety.manual_party_until=nil,nil,nil,nil
+            safety.after_walk,safety.swim_until,safety.hp_since,safety.manual_party_until,safety.manual_join_until=nil,nil,nil,nil,nil
             fatigue_rest=nil
             expected_manual = nil
             if pending then ctx:cancel(pending); pending = nil end
@@ -762,9 +764,22 @@ return {
             "odloz zlamane bronie",
             "odloz zniszczone zbroje",
         }
+        local function interrupt_loot_for_combat()
+            if not loot_run then return false end
+            local _,ids=me_and_group()
+            if combat_status(ids)~=true then return false end
+            loot_run=nil
+            if loot_timer then ctx:cancel(loot_timer);loot_timer=nil end
+            post_combat_at=nil
+            announce("COMBAT")
+            note("AutoExp: walka druzyny wznowiona; przerywam zbieranie lupow.")
+            queue(0)
+            return true
+        end
         local function next_counted_loot(run)
-            loot_timer = nil
             if loot_run ~= run or not started or paused then return end
+            loot_timer = nil
+            if interrupt_loot_for_combat() then return end
             if room_id() ~= run.origin then
                 pause("Lupy: pokoj zmienil sie podczas zbierania")
                 return
@@ -832,6 +847,7 @@ return {
             local run = loot_run
             if not run or run.phase ~= "COUNTING" or not started or paused
                 or room_id() ~= run.origin then return end
+            if interrupt_loot_for_combat() then return end
             if loot_timer then ctx:cancel(loot_timer); loot_timer = nil end
             run.count, run.corpse, run.item, run.phase = count, 1, 1, "GROUND"
             note("AutoExp LUP: policzono " .. count .. " cial.")
@@ -867,6 +883,7 @@ return {
             loot_timer = ctx:timer(5, function()
                 loot_timer = nil
                 if loot_run == run and run.phase == "COUNTING" then
+                    if interrupt_loot_for_combat() then return end
                     pause("Lupy: brak potwierdzenia 'policz ciala' po 5 s. Sprawdz odpowiedz serwera.")
                 end
             end)
@@ -1494,7 +1511,7 @@ return {
                 return
             end
             if active == nil then announce("WAIT_COMBAT"); return end
-            if loot_run then
+            if loot_run and not interrupt_loot_for_combat() then
                 announce("LOOTING")
                 return
             end
@@ -1533,6 +1550,18 @@ return {
             if active then
                 post_combat_at = nil
                 announce("COMBAT")
+                if pending_attack and pending_attack.room==r.id and not current_target then
+                    local still_alive=false
+                    for _,enemy in ipairs(gmcp_api.entities().entities) do
+                        if tostring(enemy.id)==tostring(pending_attack.id) and not bool(enemy.dead)
+                            and (not tonumber(enemy.hp) or tonumber(enemy.hp)>0) then
+                            still_alive=true;break
+                        end
+                    end
+                    -- The previous target died, but a retainer continues fighting.
+                    -- Don't spend the old attack's acknowledgement window idle.
+                    if not still_alive then pending_attack=nil end
+                end
                 if pending_attack and pending_attack.room==r.id then
                     if current_target and (pending_attack.assist or tostring(pending_attack.id)==current_target) then
                         -- GMCP confirmed that our attack actually switched.
@@ -1567,11 +1596,12 @@ return {
                         safety.priority_hold=nil
                     end
                 end
-                if not current_target and os.time()>=(safety.manual_target_until or 0) then
+                if not current_target and os.time()>=(safety.manual_join_until or 0) then
                     local ally_target=assist_target(p)
                     if ally_target then
                         if dry then return end
                         pending_attack={id=ally_target,room=r.id,since=os.time(),assist=true}
+                        note("AutoExp: wspieram walczaca druzyne (wesprzyj).")
                         local ok,err=attack_target(p,ally_target,false,true)
                         if not ok then
                             pending_attack=nil
@@ -1830,6 +1860,9 @@ return {
             end
             if (command:match("^zabij%s") or command=="wesprzyj") and not safety.attacking then
                 safety.manual_target_until=os.time()+15
+                -- Respect a manual focus choice for 15s, but when no attack
+                -- is active only wait for its normal acknowledgement window.
+                safety.manual_join_until=os.time()+3
             end
         end)
         ctx:on("chimera.room.info", function(r)
@@ -1969,7 +2002,10 @@ return {
             if fatigue_rest then fatigue_rest.fresh=true end
             queue(0)
         end)
-        ctx:on("chimera.combat.state", function() queue(0) end)
+        ctx:on("chimera.combat.state", function()
+            if started and not paused then interrupt_loot_for_combat() end
+            queue(0)
+        end)
         ctx:on("chimera.group.state", function(packet)
             local ids = {}
             for _, member in ipairs(packet and packet.members or {}) do
@@ -2246,7 +2282,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.45 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.46 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2373,7 +2409,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.45"},
+                {"Wersja", "0.7.0-beta.46"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
