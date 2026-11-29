@@ -868,7 +868,7 @@ return {
             "odloz zlamane bronie",
             "odloz zniszczone zbroje",
         }
-        local function interrupt_loot_for_combat()
+        function safety.interrupt_loot_for_combat()
             if not loot_run then return false end
             local _,ids=me_and_group()
             if combat_status(ids)~=true then return false end
@@ -883,7 +883,7 @@ return {
         local function next_counted_loot(run)
             if loot_run ~= run or not started or paused then return end
             loot_timer = nil
-            if interrupt_loot_for_combat() then return end
+            if safety.interrupt_loot_for_combat() then return end
             if room_id() ~= run.origin then
                 pause("Lupy: pokoj zmienil sie podczas zbierania")
                 return
@@ -951,7 +951,7 @@ return {
             local run = loot_run
             if not run or run.phase ~= "COUNTING" or not started or paused
                 or room_id() ~= run.origin then return end
-            if interrupt_loot_for_combat() then return end
+            if safety.interrupt_loot_for_combat() then return end
             if loot_timer then ctx:cancel(loot_timer); loot_timer = nil end
             run.count, run.corpse, run.item, run.phase = count, 1, 1, "GROUND"
             note("AutoExp LUP: policzono " .. count .. " cial.")
@@ -987,7 +987,7 @@ return {
             loot_timer = ctx:timer(5, function()
                 loot_timer = nil
                 if loot_run == run and run.phase == "COUNTING" then
-                    if interrupt_loot_for_combat() then return end
+                    if safety.interrupt_loot_for_combat() then return end
                     pause("Lupy: brak potwierdzenia 'policz ciala' po 5 s. Sprawdz odpowiedz serwera.")
                 end
             end)
@@ -1615,7 +1615,7 @@ return {
                 return
             end
             if active == nil then announce("WAIT_COMBAT"); return end
-            if loot_run and not interrupt_loot_for_combat() then
+            if loot_run and not safety.interrupt_loot_for_combat() then
                 announce("LOOTING")
                 return
             end
@@ -2107,7 +2107,7 @@ return {
             queue(0)
         end)
         ctx:on("chimera.combat.state", function()
-            if started and not paused then interrupt_loot_for_combat() end
+            if started and not paused then safety.interrupt_loot_for_combat() end
             queue(0)
         end)
         ctx:on("chimera.group.state", function(packet)

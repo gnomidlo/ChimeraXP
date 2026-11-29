@@ -18,7 +18,7 @@ do
     h.advance(2);assert(#h.sent==1,"wait for confirmation")
     h.advance(2);assert(h.sent[2]=="wesprzyj","retry when no confirmation")
     h.p.combat.relations[3]={attacker="me",defender="enemy3"}
-    h.fresh();h.advance(.2)
+    h.emit("chimera.room.entities",h.p.entities);h.emit("chimera.group.state",h.p.group);h.emit("chimera.combat.state",h.p.combat);h.advance(.2)
     assert(#h.sent==2,"any actual target confirms assist")
     h.dispose()
 end
@@ -66,7 +66,7 @@ do
     h.api=P.setup(h.ctx);h.api.request("start");h.advance(.1)
     assert(h.sent[1]=="wesprzyj","reported GMCP: ally fights an NPC outside profile targets")
     h.p.combat.relations[3]={attacker=me,defender=gob}
-    h.fresh();h.advance(5);assert(#h.sent==1,"confirmed actual target stops retries")
+    h.emit("chimera.room.entities",h.p.entities);h.emit("chimera.group.state",h.p.group);h.emit("chimera.combat.state",h.p.combat);h.advance(5);assert(#h.sent==1,"confirmed actual target stops retries")
     h.dispose()
 end
 do
@@ -79,7 +79,7 @@ do
     assert(h.sent[1]=="wesprzyj")
     table.remove(h.p.entities.entities)
     h.p.combat.relations=gobfight
-    h.fresh();h.advance(.1)
+    h.emit("chimera.room.entities",h.p.entities);h.emit("chimera.group.state",h.p.group);h.emit("chimera.combat.state",h.p.combat);h.advance(.1)
     assert(h.sent[2]=="wesprzyj","dead pending target cannot delay supporting a different live fight")
     h.dispose()
 end
