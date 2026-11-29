@@ -1,3 +1,9 @@
+## 0.7.0-beta.45 — Wesprzyj przed wyborem celu
+
+- AutoExp i Wieża najpierw używają `wesprzyj`, gdy lokalna drużyna już walczy z dozwolonym NPC, a postać nie ma własnego ataku. Nie wymagają zgodności celów sojuszników ani uprzedniej porażki `zabij`.
+- Potwierdzenie dowolnego własnego celu w GMCP kończy próbę wsparcia. Brak potwierdzenia pozwala ponowić próbę z ograniczeniem częstotliwości; zakończona walka anuluje próbę.
+- Taktyka poza patrolem korzysta z `wesprzyj` przed rutynowymi rozkazami, zachowując warunki bezpieczeństwa i pierwszeństwo manewrów ratunkowych.
+
 ## 0.7.0-beta.44 — Zwarta Taktyka i diagnostyka HUD
 
 - Usunięto zbędne przejścia między głównymi zakładkami Drużyna i Taktyka. Wszystkie siedem opcji Taktyki, w tym bieżąca doktryna i stan automatyki, mieszczą się na jednej stronie typowego ekranu laptopa.

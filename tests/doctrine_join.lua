@@ -56,7 +56,7 @@ do
     h.api.option("doctrines",false);h.api.option("join_combat",true)
     h.p.combat.relations={{attacker="petone",defender="enemy1"}}
     h.api.toggle(true);h.fresh();h.advance(5.2)
-    assert(h.sent[1]=="zabij enemy1")
+    assert(h.sent[1]=="wesprzyj")
     h.advance(2);assert(#h.sent==1)
     h.p.combat.relations[2]={attacker="me",defender="enemy1"}
     h.fresh();h.advance(10);assert(#h.sent==1)
@@ -68,6 +68,17 @@ do
     h.p.combat.relations={{attacker="petone",defender="enemy1"}}
     h.xp={started=true,phase="RETREAT",defensive_only=true}
     h.api.toggle(true);h.fresh();h.advance(10);assert(#h.sent==0)
+    h.dispose()
+end
+do
+    local h=fixture()
+    h.api.option("doctrines",false);h.api.option("join_combat",true)
+    h.p.combat.relations={{attacker="enemy1",defender="petone"},{attacker="pettwo",defender="enemy2"}}
+    h.api.toggle(true);h.fresh();h.advance(5.2)
+    assert(h.sent[1]=="wesprzyj","different targets / incoming attacks must not block generic assist")
+    h.advance(5.2);assert(h.sent[2]=="wesprzyj","retry without confirmation, not every frame")
+    h.p.combat.relations[3]={attacker="me",defender="enemy2"}
+    h.fresh();h.advance(10);assert(#h.sent==2,"own attack confirms generic support")
     h.dispose()
 end
 print("PASS doctrine hysteresis, confirmation, timeout, standalone join and retreat guard")

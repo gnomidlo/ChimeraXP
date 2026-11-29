@@ -2,6 +2,7 @@
 local root=os.getenv("CHIMERAXP_TOWER_ROOT") or "."
 local Tower=assert(loadfile(root.."/src/chimeraxp/tower.lua"))()
 local Loot=assert(loadfile(root.."/src/chimeraxp/tower_loot.lua"))()
+local Safety=assert(loadfile(root.."/src/chimeraxp/safety.lua"))()
 local clock,real_time=1000,os.time
 os.time=function() return clock end
 
@@ -70,6 +71,12 @@ local function scenario(opts)
         entities={room=r().id,entities=(key=="D" and alive and mobs.D)
             or (key=="C" and guardian_alive and mobs.C) or (key=="E" and spare_alive and mobs.E) or {}}
         combat={room=r().id,relations={}}
+        if opts.party_first and key=="D" and alive then
+            entities={room=r().id,entities={mobs.D[1],
+                {id="player:1",kind="player",relation="self",hp=100,maxhp=100},
+                {id="minion:1",kind="npc",relation="ally",hp=100,maxhp=100}}}
+            combat.relations={{attacker="minion:1",defender="enemy:91"}}
+        end
         if opts.low_hp_on_d and key=="D" then vitals.hp=25 end
         if opts.low_hp_on_d and key=="A" then vitals.hp=100 end
         if walker_arrival and opts.walker_arrival_first then
@@ -191,9 +198,9 @@ local function scenario(opts)
             local key
             for k,node in pairs(rooms) do if node.id==next_id then key=k end end
             arrive(key,"reczny")
-        elseif cmd:match("^zabij ") then
+        elseif cmd:match("^zabij ") or cmd=="wesprzyj" then
             assert(position=="D" or position=="C" or position=="E")
-            local victim=cmd:match("^zabij (.+)$")
+            local victim=cmd=="wesprzyj" and "enemy:91" or cmd:match("^zabij (.+)$")
             assert(victim==(position=="D" and "enemy:91" or position=="C" and "guardian:1" or "spare:1"))
             combat={room=r().id,relations={{attacker="player:1",defender=victim}}}
             emit("chimera.combat.state",combat)
@@ -243,7 +250,7 @@ local function scenario(opts)
     _G.clearRoomBorderColor=function(id) border_colors[id]=nil end
     _G.clearRoomBorderThickness=function(id) border_widths[id]=nil end
     local tower=Tower.new(ctx,function() return {started=false} end,
-        {check=function() if opts.conflict then return "Oficjalne zbieranie wlaczone" end end},function() end,Loot)
+        {check=function() if opts.conflict then return "Oficjalne zbieranie wlaczone" end end},function() end,Loot,Safety.assist_target)
     arrive("A")
     local function advance(by)
         local ending=clock+(by or 0)
@@ -311,6 +318,12 @@ assert(not unanswered.tower.status().started and #unanswered.sent()==1,
     "Timed-out verification never attacks or walks")
 print("Tower entrance timeout and deduplication: PASS")
 
+-- A party fight already in progress is joined directly, before targeting.
+local assisting=scenario({party_first=true})
+assert(assisting.tower.start());assisting.run(40)
+assert(contains(assisting.sent(),"wesprzyj"),"Tower assists a live party fight immediately")
+assert(not contains(assisting.sent(),"zabij enemy:91"),"no pre-assist kill command")
+assert(assisting.tower.status().phase=="COMPLETE","assisted fight completes the floor")
 -- Full floor: entrance -> fight -> gather -> mosaic. No auto ascent, ever.
 local m=scenario()
 assert(m.tower.start())

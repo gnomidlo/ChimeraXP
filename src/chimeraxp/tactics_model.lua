@@ -145,7 +145,7 @@ function M.snapshot(api)
         local id=M.id(e.id)
         if id then
             s.entities[id]={id=id,name=tostring(e.name or id),kind=e.kind,relation=e.relation,
-                hp=pct(e.hp,e.maxhp),stunned=false,casting=false}
+                hp=pct(e.hp,e.maxhp),dead=yes(e.dead),stunned=false,casting=false}
             for _,v in ipairs(e.states or {}) do if v=="stunned" then s.entities[id].stunned=true elseif v=="casting" then s.entities[id].casting=true end end
             if yes(e.self) or e.relation=="self" then s.self_id=id end
         end
@@ -228,23 +228,24 @@ function M.doctrine(s,current)
     if not all_healthy and current==nil then return nil end
     return "wojny"
 end
--- Standalone join: only confirmed local friendly attacks against living NPCs.
--- Never use the generic assist command on a foreign or ambiguous fight.
+-- Standalone assist: any local party PvE engagement qualifies, not just a
+-- specific outgoing target. The server chooses whom we support.
 function M.join_target(s,c)
     local me=s.members[s.self_id]
     if not me or not me.hp or me.hp<60 or me.stunned or me.casting
         or not M.policy(s,c,s.self_id).enabled or s.targets[s.self_id] then return nil end
-    local best
+    local candidate
     for id in pairs(s.members) do
-        local enemy=id~=s.self_id and s.targets[id]
-        local e=enemy and s.enemies[enemy]
-        if e and e.relation=="hostile" and (not e.hp or e.hp>0) then
-            local old=best and s.enemies[best]
-            if not old or (e.hp or 101)<(old.hp or 101)
-                or ((e.hp or 101)==(old.hp or 101) and enemy<best) then best=enemy end
+        if id~=s.self_id then
+            local enemy=s.targets[id]
+            if enemy and s.enemies[enemy] then candidate=candidate or enemy end
+            for _,a in ipairs(s.attackers[id] or {}) do candidate=candidate or a end
         end
     end
-    return best
+    for _,e in pairs(s.enemies) do
+        if e.dead or (e.hp and e.hp<=0) or (e.relation~="hostile" and e.relation~="neutral") then return nil end
+    end
+    return candidate
 end
 function M.party(api)
     local room=api.room()
