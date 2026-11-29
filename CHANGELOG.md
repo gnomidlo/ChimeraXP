@@ -1,3 +1,10 @@
+## 0.7.0-beta.46 — Wsparcie po śmierci celu, walka przed łupami
+
+- `wesprzyj` w klasycznym AutoExp dołącza do już trwającej lokalnej walki PvE także z NPC spoza listy celów profilu. Nadal obowiązuje lista omijanych istot, limit celów, odwrót i sprawdzanie aktualności GMCP.
+- Nowa walka anuluje aktywne zbieranie łupów oraz jego timer; po walce liczymy ciała ponownie. Odpowiedzi na przerwane liczenie nie uruchamiają dalszego zbierania.
+- Po zniknięciu poprzedniego celu nie czekamy na potwierdzenie jego ataku; ręczny wybór celu blokuje ponowne automatyczne celowanie przez 15 s, lecz wsparcie bez własnego ataku tylko przez 3 s. Dodano jawny komunikat wysłania wsparcia.
+- Test regresji na danych GMCP z walki Uzzarny z goblinką w Bagnach, bez pola self_active, oraz test przerwania łupów.
+
 ## 0.7.0-beta.45 — Wesprzyj przed wyborem celu
 
 - AutoExp i Wieża najpierw używają `wesprzyj`, gdy lokalna drużyna już walczy z dozwolonym NPC, a postać nie ma własnego ataku. Nie wymagają zgodności celów sojuszników ani uprzedniej porażki `zabij`.

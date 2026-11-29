@@ -69,4 +69,27 @@ do
     assert(#h.moves==0, "do not leave before collecting")
     h.dispose()
 end
-print("PASS no-loot post-combat path immediate; economy loot retains grace")
+do
+    local h=setup(true,{"kamienie"})
+    h.finish();h.advance(3)
+    assert(h.sent[1]=="policz ciala")
+    local counted
+    for pattern,fn in pairs(h.triggers) do
+        if pattern:find("jednej sztuki",1,true) and pattern:find("Doliczyl",1,true)==2 then counted=fn;break end
+    end
+    assert(counted,"corpse count trigger present")
+    counted()
+    assert(h.sent[2]=="wez kamienie")
+    table.insert(h.p.entities.entities,{id="gobnew",name="Wsciekla duza goblinka",kind="npc",relation="hostile",hp=823,maxhp=1380})
+    h.p.combat={room="rooma",primary="",relations={{attacker="petone",defender="gobnew"},{attacker="gobnew",defender="petone"}}}
+    h.emit("chimera.room.entities",h.p.entities);h.emit("chimera.group.state",h.p.group);h.emit("chimera.combat.state",h.p.combat);h.advance(.1)
+    assert(h.sent[3]=="wesprzyj","combat preempts queued loot")
+    h.p.combat.relations[3]={attacker="me",defender="gobnew"}
+    h.emit("chimera.room.entities",h.p.entities);h.emit("chimera.group.state",h.p.group);h.emit("chimera.combat.state",h.p.combat);counted();h.advance(5)
+    assert(#h.sent==3,"cancelled loot timer and late count cannot send loot commands")
+    assert(h.api.status().phase=="COMBAT" and not h.api.status().paused)
+    h.finish();h.advance(3)
+    assert(h.sent[4]=="policz ciala","new post-combat cleanup restarts count")
+    h.dispose()
+end
+print("PASS no-loot post-combat path immediate; economy loot retains grace; combat interrupts loot")
