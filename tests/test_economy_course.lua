@@ -151,38 +151,28 @@ local function scenario(confirm, automatic, configured_delay, cancel_in_shop, no
       expected={"wez bronie", "wez bronie z 1. ciala"}
     end
     for index,text in ipairs(expected) do
-      assert(sent[index+2]==text, "corpse/item sequence wrong at step "..index)
-      advance(delay*0.5)
-      assert(#sent==index+2,"next loot command must not overlap")
-      advance(delay*0.5+0.001)
+      assert(sent[index+2]==text,"corpse/item sequence wrong at step "..index)
     end
-    -- The last looting timer sends the first damage-discard command.
     local start=2+#expected
-    assert(sent[start+1]=="odloz zlamane bronie",
-      "discard broken weapons after EVERY numbered corpse has been looted")
+    assert(sent[start+1]=="odloz zlamane bronie" and sent[start+2]=="odloz zniszczone zbroje",
+      "both damage-discard commands follow all ground and corpse commands immediately")
+    assert(#sent==start+2,"whole batch sent in the count callback")
     data.vitals.encumbrance=80
     emit("chimera.char.vitals",data.vitals);advance(0)
-    assert(#moves==0, "never leave for trade during damaged-gear cleanup")
+    assert(#moves==0,"do not leave for trade during the final weight window")
     if cancel_discard then
       commands["exp stop"]()
       advance(10)
-      assert(#sent==start+1 and #moves==0,
-        "stop during damaged gear cleanup must cancel the second discard and travel")
+      assert(#sent==start+2 and #moves==0,"STOP prevents travel after the already dispatched batch")
       os.time=oldtime
-      print("PASS economy broken gear cleanup cancellation")
+      print("PASS economy post-batch cancellation")
       return
     end
-    advance(delay*0.5)
-    assert(#sent==start+1, "ruined armor discard must wait for command pacing")
-    advance(delay*0.5+0.001)
-    assert(sent[start+2]=="odloz zniszczone zbroje",
-      "discard ruined armor after broken weapons")
-    emit("chimera.char.vitals",data.vitals);advance(0)
-    assert(#moves==0, "trade must still wait after final discard is sent")
-    advance(delay+0.001)
-    advance(0.71) -- GMCP weight synchronization after dropping damaged items
-    assert(#sent==start+2, "damage cleanup must send exactly two extra commands")
-    assert(moves[#moves]==2, "overload triggers shop only after cleanup")
+    advance(0.6)
+    assert(#moves==0,"weight synchronization window is still in effect")
+    advance(0.11)
+    assert(#sent==start+2,"damage cleanup must send exactly two extra commands")
+    assert(moves[#moves]==2,"overload triggers shop only after the weight window")
     base=start+2
   else
     commands["exp zarobek kurs"]()
