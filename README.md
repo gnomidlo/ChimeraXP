@@ -167,7 +167,9 @@ Przed startem i wznowieniem oraz podczas ewaluacji patrolu sprawdzane są znane 
 
 STOP obejmuje wykonawców ChimeraXP i jego ruch. Nie cofa polecenia już wysłanego do serwera ani nie zatrzymuje dowolnego obcego skryptu lub serwerowej automatyki. Przy konflikcie właścicieli górnego marginesu HUD oddaje przestrzeń, pauzuje patrol i wyłącza taktykę; nie zeruje marginesu innego dodatku.
 
-**Zbieranie łupów:** po policzeniu ciał automat wysyła kolejno `wez KATEGORIA` dla całej listy łupów (podnoszenie z ziemi), następnie zbiera z ponumerowanych ciał. Przy zerowej liczbie ciał pozostaje samo podnoszenie z ziemi. Każda komenda zachowuje ustawiony odstęp.
+**Zbieranie łupów:** po policzeniu ciał automat wysyła kolejno `wez KATEGORIA` dla całej listy łupów (podnoszenie z ziemi), następnie zbiera z ponumerowanych ciał. Przy zerowej liczbie ciał pozostaje samo podnoszenie z ziemi. Cała lista poleceń zbierania z ziemi i ciał oraz odkładania uszkodzonych przedmiotów jest wysyłana od razu, kolejno przez `ctx:send`, bez przerw na każde polecenie. Zachowujemy pojedyncze okno synchronizacji obciążenia przed ruchem lub handlem. Walka i alarm HP nadal mają pierwszeństwo, ale komend już przekazanych serwerowi nie można cofnąć. Tempo handlu dotyczy sprzedaży i banku, nie zbierania.
+
+**Ciągły patrol:** po obiegu natychmiast wybiera kolejny osiągalny pokój. `/exp odnowa` daje pierwszeństwo pokojom po upływie ustawionego czasu i określa kwarantannę niebezpiecznych pomieszczeń, a nie wymusza czekania na całą trasę. Jeżeli nie ma innego dostępnego pokoju, nadal czeka lub sygnalizuje problem z trasą.
 
 **Auto-zarobek:** sprzedaż używa listy łupów aktywnego profilu. Dla `bronie`, `zbroje`, `kamienie` wysyła kolejno `sprzedaj bronie`, `sprzedaj zbroje`, `sprzedaj kamienie`, z ustawionym odstępem. Sprzedaż obejmuje niesione przedmioty tych kategorii. Po ostatniej komendzie kurs prowadzi do banku; pusta lista nie rozpoczyna kursu.
 

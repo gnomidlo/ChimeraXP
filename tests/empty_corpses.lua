@@ -75,10 +75,13 @@ do
     local before=#h.sent
     h.triggers[ [[^Doliczyl(?:as|es) sie jednej sztuki\.$]] ]()
     assert(h.sent[before+1]=="wez bronie")
-    h.advance(.6);assert(#h.sent==before+1,"ground commands observe pacing")
-    h.advance(.11);assert(h.sent[before+2]=="wez zbroje")
-    h.advance(.71);assert(h.sent[before+3]=="wez kamienie")
-    h.advance(.71);assert(h.sent[before+4]=="wez bronie z 1. ciala","corpses follow the entire ground list")
+    assert(h.sent[before+2]=="wez zbroje")
+    assert(h.sent[before+3]=="wez kamienie")
+    assert(h.sent[before+4]=="wez bronie z 1. ciala","corpses follow the entire ground list")
+    assert(h.sent[before+8]=="odloz zniszczone zbroje" and #h.sent==before+8,
+        "entire ordered batch dispatched without advancing the clock")
+    assert(#h.moves==0,"no movement before the weight synchronization window")
+    h.advance(.6);assert(#h.moves==0)
     h.dispose()
 end
 for _,mode in ipairs({"stop","room","error"}) do
@@ -92,4 +95,25 @@ for _,mode in ipairs({"stop","room","error"}) do
     assert(#h.sent==sent,"ground queue stops on "..mode)
     h.dispose()
 end
-print("PASS ground and corpse loot: ordered categories, zero corpses, pacing, duplicate replies, STOP, room guards and send failure")
+-- Synchronous callbacks can still cancel a batch between individual sends.
+for _,mode in ipairs({"stop","combat","hp"}) do
+    local h=fixture({"bronie","zbroje","kamienie"})
+    leave_without_corpse(h)
+    local send=h.ctx.send
+    h.ctx.send=function(ctx,cmd)
+        send(ctx,cmd)
+        if cmd=="wez bronie" then
+            if mode=="stop" then h.api.stop_all()
+            elseif mode=="combat" then
+                h.p.entities.entities[#h.p.entities.entities+1]={id="gobnew",name="Goblin",kind="npc",relation="hostile",hp=100,maxhp=100}
+                h.p.combat.relations={{attacker="petone",defender="gobnew"}}
+                h.emit("chimera.combat.state",h.p.combat)
+            else h.p.vitals.hp=20;h.emit("chimera.char.vitals",h.p.vitals) end
+        end
+    end
+    local before=#h.sent
+    h.triggers[EMPTY]()
+    assert(#h.sent==before+1,"batch stops on synchronous "..mode)
+    h.dispose()
+end
+print("PASS ground and corpse loot: ordered immediate batch, zero corpses, weight window, duplicate replies, STOP, room guards and send failure")

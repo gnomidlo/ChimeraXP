@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.46",
+    version = "0.7.0-beta.47",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -881,70 +881,45 @@ return {
             return true
         end
         local function next_counted_loot(run)
-            if loot_run ~= run or not started or paused then return end
-            loot_timer = nil
-            if safety.interrupt_loot_for_combat() then return end
-            if room_id() ~= run.origin then
-                pause("Lupy: pokoj zmienil sie podczas zbierania")
-                return
-            end
-            if run.phase == "GROUND" then
-                local item=run.list[run.item]
-                if item then
-                    run.item=run.item+1
-                    local command="wez "..item
-                    note("AutoExp LUP: "..command)
-                    local ok,err=pcall(ctx.send,ctx,command)
-                    if not ok then pause("Lupy: blad podnoszenia z ziemi: "..tostring(err));return end
-                    loot_timer=ctx:timer(economy_command_delay(),function() next_counted_loot(run) end)
-                    return
+            -- The MUD queues individual sends in order. Dispatch a list in
+            -- one Lua callback, not a semicolon command or a client-side
+            -- 0.7s timer for every item. Never queue movement in this batch.
+            local commands={}
+            for _,item in ipairs(run.list) do commands[#commands+1]="wez "..item end
+            for corpse=1,run.count do
+                for _,item in ipairs(run.list) do
+                    commands[#commands+1]="wez "..item.." z "..corpse..". ciala"
                 end
-                run.phase,run.item="TAKING",1
             end
-            if run.phase == "TAKING" and run.corpse > run.count then
-                -- Discard untradeable broken gear before reading encumbrance.
-                -- Keep loot_run active: no patrol/trade departure mid-cleanup.
-                run.phase, run.discard_index = "DISCARDING", 1
-            end
-            if run.phase == "DISCARDING" then
-                local discard = DISCARD_DAMAGED[run.discard_index]
-                if not discard then
-                    loot_run = nil
-                    note("AutoExp LUP: obsluzono " .. run.count ..
-                        " cial; odlozono uszkodzone przedmioty (proby).")
-                    local p = profile()
-                    queue(tonumber(p and p.rules.economyWeightWait)
-                        or DEFAULT.economyWeightWait)
-                    return
+            for _,command in ipairs(DISCARD_DAMAGED) do commands[#commands+1]=command end
+            run.phase="DISPATCHING"
+            for _,command in ipairs(commands) do
+                if loot_run~=run or not started or paused then return end
+                if room_id()~=run.origin then pause("Lupy: pokoj zmienil sie podczas zbierania");return end
+                if safety.interrupt_loot_for_combat() then return end
+                local hp,weakest,ids=health()
+                if not hp or hp<=profile().rules.retreatHP
+                    or (weakest and weakest.hp<=profile().rules.retreatHP)
+                    or combat_status(ids)~=false or safety.dark or safety.blind then
+                    loot_run=nil;queue(0);return
                 end
-                run.discard_index = run.discard_index + 1
-                note("AutoExp LUP: " .. discard)
-                local ok, err = pcall(ctx.send, ctx, discard)
-                if not ok then
-                    pause("Lupy: blad odkladania uszkodzonego sprzetu: " .. tostring(err))
-                    return
-                end
-                loot_timer = ctx:timer(economy_command_delay(), function()
-                    next_counted_loot(run)
-                end)
-                return
+                note("AutoExp LUP: "..command)
+                local ok,err=pcall(ctx.send,ctx,command)
+                if loot_run~=run or not started or paused then return end
+                if not ok then pause("Lupy: blad wysylania: "..tostring(err));return end
             end
-            if run.phase ~= "TAKING" then return end
-            local item = run.list[run.item]
-            local command = "wez " .. item .. " z " .. run.corpse .. ". ciala"
-            run.item = run.item + 1
-            if run.item > #run.list then
-                run.item = 1
-                run.corpse = run.corpse + 1
-            end
-            note("AutoExp LUP: " .. command)
-            local ok, err = pcall(ctx.send, ctx, command)
-            if not ok then
-                pause("Lupy: blad wysylania: " .. tostring(err))
-                return
-            end
-            loot_timer = ctx:timer(economy_command_delay(), function()
-                next_counted_loot(run)
+            -- One weight synchronization window, with the loot lock still
+            -- held: another GMCP callback cannot start travel prematurely.
+            run.phase="SETTLING"
+            loot_timer=ctx:timer(tonumber(profile().rules.economyWeightWait)
+                or DEFAULT.economyWeightWait,function()
+                if loot_run~=run or not started or paused then return end
+                loot_timer=nil
+                if safety.interrupt_loot_for_combat() then return end
+                if room_id()~=run.origin then pause("Lupy: zmiana pokoju przed zakonczeniem");return end
+                loot_run=nil
+                note("AutoExp LUP: obsluzono "..run.count.." cial; wyslano serie lupow.")
+                queue(0)
             end)
         end
         local function counted_corpses(count)
@@ -953,7 +928,7 @@ return {
                 or room_id() ~= run.origin then return end
             if safety.interrupt_loot_for_combat() then return end
             if loot_timer then ctx:cancel(loot_timer); loot_timer = nil end
-            run.count, run.corpse, run.item, run.phase = count, 1, 1, "GROUND"
+            run.count, run.phase = count, "DISPATCHING"
             note("AutoExp LUP: policzono " .. count .. " cial.")
             next_counted_loot(run)
         end
@@ -1154,7 +1129,7 @@ return {
         local function escape_avoided(p, r, name)
             patrol_leg=nil
             local now = os.time()
-            safety.skipped[r.id]=true
+            safety.skipped[r.id]=now
             safety.visited[r.id]=true
             if not escape or escape.origin ~= r.id then
                 escape = { origin = r.id, tried = {}, tries = 0 }
@@ -1182,7 +1157,7 @@ return {
                 if not safety.visited[id] then complete=false; break end
             end
             if complete then
-                safety.visited,safety.skipped={[r.id]=true},{[r.id]=true}
+                safety.visited={[r.id]=true}
             end
             local command = escape_exit(p, r, escape.tried)
             if not command then
@@ -1396,36 +1371,35 @@ return {
         local function select_next(p, current)
             local route, now = p.route, os.time()
             local position = 0
-            for i, id in ipairs(route) do
-                if id == current then position = i; break end
-            end
-            -- Cykl stabilny: nie przeliczamy 200 tras przy kazdym GMCP.
-            local minimum_wait, blocked = nil, false
-            for step = 1, #route do
-                local idx = ((position + step - 1) % #route) + 1
-                local id = route[idx]
-                local revisit = last_seen[id] and (last_seen[id] + p.rules.minRoomRevisit) or 0
-                local eligible_at = revisit
-                if hazardous(id) or safety.visited[id] then
-                    blocked = true
-                elseif now >= eligible_at then
-                    if id ~= current then
-                        local dest = getRoomIDbyHash(id)
-                        local from = mapper.current_room()
-                        if from and dest and dest > 0 and getPath(from, dest) then
-                            return id
-                        end
-                    else
-                        -- A one-room or otherwise exhausted route should
-                        -- wait for respawn instead of stopping permanently.
-                        minimum_wait = minimum_wait or p.rules.minRoomRevisit
-                    end
+            for i,id in ipairs(route) do if id==current then position=i;break end end
+            local minimum_wait,blocked,early=nil,false,nil
+            for step=1,#route do
+                local id=route[((position+step-1)%#route)+1]
+                if hazardous(id) then
+                    -- Individual quarantine is not a pause for the entire
+                    -- circuit. Other rooms can already be revisited.
+                    blocked=true
+                    local wait=math.max(1,safety.skipped[id]+math.max(1,p.rules.minRoomRevisit)-now)
+                    if not minimum_wait or wait<minimum_wait then minimum_wait=wait end
+                elseif id==current then
+                    -- Single-room routes must wait for real NPCs, not spin.
+                    minimum_wait=minimum_wait or math.max(1,p.rules.minRoomRevisit)
+                elseif safety.visited[id] then
+                    blocked=true
                 else
-                    local remaining = math.max(1, eligible_at - now)
-                    if not minimum_wait or remaining < minimum_wait then minimum_wait = remaining end
+                    local from=mapper.current_room()
+                    local dest=getRoomIDbyHash(id)
+                    if from and dest and dest>0 and getPath(from,dest) then
+                        local revisit=last_seen[id] and last_seen[id]+p.rules.minRoomRevisit or 0
+                        if now>=revisit then return id end
+                        -- Prefer rooms past the respawn interval. If none are
+                        -- ready, keep walking instead of waiting in one room.
+                        early=early or id
+                    end
                 end
             end
-            return nil, minimum_wait, blocked
+            if early then return early end
+            return nil,minimum_wait,blocked
         end
         local function maybe_record(room_info)
             if not mapping or not room_info or not valid_id(room_info.id) then return end
@@ -1816,14 +1790,13 @@ return {
                 if not safety.visited[id] and not hazardous(id) then complete=false; break end
             end
             if complete then
-                if has_hazards() then
-                    safety.pass_until=safety.pass_until or os.time()+math.max(1,p.rules.minRoomRevisit)
-                    if os.time()<safety.pass_until then
-                        announce("COOLDOWN");last_reason="Obieg zakonczony; czekam przed nastepnym.";return
-                    end
+                local now=os.time()
+                -- Immediately begin another pass through ordinary rooms.
+                -- Do not release recently hazardous rooms just to go faster.
+                for id,at in pairs(safety.skipped) do
+                    if now>=at+math.max(1,p.rules.minRoomRevisit) then safety.skipped[id]=nil end
                 end
-                safety.pass_until=nil
-                safety.visited,safety.skipped={},{}
+                safety.visited={[r.id]=true}
             end
             last_seen[r.id] = os.time()
             local next_id, wait_time, blocked
@@ -1844,6 +1817,7 @@ return {
                     return
                 end
                 announce("COOLDOWN")
+                last_reason="Brak innej gotowej lokacji; czekam na odnowe lub koniec kwarantanny."
                 if not wait_time then pause("Koniec obiegu: nie ma dostepnej trasy patrolu") end
                 return
             end
@@ -2386,7 +2360,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.46 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.47 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2513,7 +2487,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.46"},
+                {"Wersja", "0.7.0-beta.47"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},

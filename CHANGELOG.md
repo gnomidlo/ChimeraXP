@@ -1,3 +1,11 @@
+## 0.7.0-beta.47 — Szybkie łupy i ciągły patrol
+
+- Klasyczny AutoEXP po potwierdzonym policzeniu ciał wysyła wszystkie polecenia zbierania oraz odkładania zniszczonego sprzętu w jednej serii, bez osobnego timera na każdą komendę. Zachowuje kolejność i pojedyncze okno synchronizacji obciążenia (domyślnie 0,7 s). Nie kolejkuje ruchu w tej serii.
+- Wznowienie walki, STOP, niezgodność pokoju i krytyczny HP blokują dalsze wysyłanie, jeśli są już znane w chwili wysyłania; komend przekazanych do serwera nie można cofnąć. Zabezpieczenia handlu, progi HP i dwusekundowe oczekiwanie przed liczeniem ciał pozostają bez zmian.
+- Bez globalnego odpoczynku po pełnym obiegu: skrypt natychmiast zaczyna kolejny przejazd przez dostępne pokoje. Preferuje pokoje po okresie odnowy, lecz gdy żaden nie jest gotowy, wybiera wcześniejszy powrót zamiast bezczynności.
+- Kwarantanna pomieszczenia z nadmiarem NPC, unikanym celem lub cudzą walką działa indywidualnie, nie blokuje bezpiecznej części trasy. Jednopokojowe profile i brak dostępnych innych pokojów nadal wymagają oczekiwania.
+- Wieża (Kręgi Shoona) i opóźnienia sprzedaży/banku pozostają bez zmian. Regresje sprawdzają kolejność i natychmiastową wysyłkę łupów, anulowanie, okno obciążenia, ponowny obieg i kwarantannę.
+
 ## 0.7.0-beta.46 — Wsparcie po śmierci celu, walka przed łupami
 
 - `wesprzyj` w klasycznym AutoExp dołącza do już trwającej lokalnej walki PvE także z NPC spoza listy celów profilu. Nadal obowiązuje lista omijanych istot, limit celów, odwrót i sprawdzanie aktualności GMCP.
