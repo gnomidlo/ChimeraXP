@@ -95,4 +95,25 @@ for _,mode in ipairs({"stop","room","error"}) do
     assert(#h.sent==sent,"ground queue stops on "..mode)
     h.dispose()
 end
+-- Synchronous callbacks can still cancel a batch between individual sends.
+for _,mode in ipairs({"stop","combat","hp"}) do
+    local h=fixture({"bronie","zbroje","kamienie"})
+    leave_without_corpse(h)
+    local send=h.ctx.send
+    h.ctx.send=function(ctx,cmd)
+        send(ctx,cmd)
+        if cmd=="wez bronie" then
+            if mode=="stop" then h.api.stop_all()
+            elseif mode=="combat" then
+                h.p.entities.entities[#h.p.entities.entities+1]={id="gobnew",name="Goblin",kind="npc",relation="hostile",hp=100,maxhp=100}
+                h.p.combat.relations={{attacker="petone",defender="gobnew"}}
+                h.emit("chimera.combat.state",h.p.combat)
+            else h.p.vitals.hp=20;h.emit("chimera.char.vitals",h.p.vitals) end
+        end
+    end
+    local before=#h.sent
+    h.triggers[EMPTY]()
+    assert(#h.sent==before+1,"batch stops on synchronous "..mode)
+    h.dispose()
+end
 print("PASS ground and corpse loot: ordered immediate batch, zero corpses, weight window, duplicate replies, STOP, room guards and send failure")
