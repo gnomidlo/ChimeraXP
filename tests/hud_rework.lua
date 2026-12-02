@@ -14,6 +14,13 @@ local function fixture(initial_border,configure)
         h.emit("sysWindowResizeEvent")
     end
     setCmdLine=function(value) h.input=value end
+    -- Simulate native label stacking: creation and raiseAll preserve the
+    -- container's original order, while raiseWindow moves a label to front.
+    h.z=0
+    raiseWindow=function(name)
+        local label=assert(h.labels[name],name)
+        h.z=h.z+1;label.z=h.z
+    end
     Geyser={
         Container={new=function(_,o)
             local w={name=o.name,x=o.x,y=o.y,w=o.width,h=o.height}
@@ -22,11 +29,19 @@ local function fixture(initial_border,configure)
             function w:show() self.hidden=false end
             function w:hide() self.hidden=true end
             function w:delete() self.deleted=true end
-            function w:raiseAll() end
+            function w:raiseAll()
+                local ordered={}
+                for _,label in pairs(h.labels) do
+                    if label.parent==self then ordered[#ordered+1]=label end
+                end
+                table.sort(ordered,function(a,b)return a.created<b.created end)
+                for _,label in ipairs(ordered) do raiseWindow(label.name) end
+            end
             h.roots[#h.roots+1]=w;return w
         end},
         Label={new=function(_,o,parent)
             local w={name=o.name,x=o.x,y=o.y,w=o.width,h=o.height,parent=parent};h.created=h.created+1
+            w.created=h.created;h.z=h.z+1;w.z=h.z
             function w:move(x,y) self.x,self.y=x,y end
             function w:resize(x,y) self.w,self.h=x,y end
             function w:show() self.hidden=false end
@@ -441,3 +456,35 @@ do
 end
 Geyser=nil
 print("PASS compact HUD: no party health, roles, terrain, per-area economy, elapsed, STOP, lifecycle, geometry, guarded entry points")
+
+-- Native z-order regression: open Party FIRST (item3 is a section), then
+-- reuse that text label as the third tactical toggle. Its later-created
+-- background must never cover the name, icons or state after a redraw.
+do
+    local h=fixture();local api=h.api
+    api.hud:open("party")
+    local section=api.hud.labels.item3.widget
+    assert(section.text:find("CZŁONKOWIE DRUŻYNY",1,true))
+    api.hud:open("tactics")
+    local function verify()
+        local labels=api.hud.labels
+        for n=1,8 do
+            local key="item"..n
+            local row=labels[key.."_bg"].widget
+            assert(row.z>labels.menu_bg.widget.z,"row above panel "..n)
+            for _,suffix in ipairs({"","_icon","_state"}) do
+                local child=labels[key..suffix].widget
+                assert(not child.hidden and child.z>row.z,"visible toggle above background "..key..suffix)
+            end
+        end
+        assert(labels.item3.widget==section and section.text:find("Ochrona innych graczy",1,true))
+    end
+    verify()
+    local before=api.tactics.status().team_orders
+    section.click()
+    assert(api.tactics.status().team_orders~=before,"restored title still toggles option")
+    verify()
+    api.hud:open("party");api.hud:open("tactics");verify()
+    h.width,h.height=720,360;h.emit("sysWindowResizeEvent");verify()
+    h.dispose();raiseWindow=nil
+end
