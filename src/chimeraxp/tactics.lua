@@ -428,11 +428,10 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                 if not confirmed or confirmed.id~=pet.id or not current or current.name~=confirmed.name then blocked[i+1]=true end
             end
         end
-        -- AutoExp already issues the initial party attack order when enabled.
-        -- Keep automatic covers, but never duplicate its target alignment.
         -- During an expedition its existing immediate attack executor reads
         -- the very same global switches. Never issue a parallel focus order.
         local suppress_attack = xp.started or (not S.on and config.party_attack~=true)
+            or (not S.on and S.threat and S.threat.level=="critical")
         if xp.defensive_only then
             for ch=2,4 do
                 if type(blocked[ch])=="table" then blocked[ch].support=true end

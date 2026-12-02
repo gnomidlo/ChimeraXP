@@ -36,8 +36,8 @@ do
     local h=fixture({party_attack=true})
     h.p.room.area="Kregi Shoona, poziom 4 #852429670";h.p.room.area_id="3fa8938ee59274e7"
     h.p.combat.relations={{attacker="me",defender="enemy1"}}
-    h.fresh();h.advance(1)
-    assert(h.sent[1]=="rozkaz druzynie zaatakowac enemy1","manual Tower combat is not defensive-only")
+    h.fresh();h.advance(2)
+    assert(h.sent[1]=="rozkaz druzynie zaatakowac enemy1","manual Tower combat is not defensive-only (after roster stabilization)")
     h.emit("chimera.session.end");local n=#h.sent;h.advance(10);assert(#h.sent==n)
     h.dispose()
 end
@@ -45,6 +45,21 @@ do
     local h=fixture({party_attack=false,join_combat=false})
     h.p.combat.relations={{attacker="petone",defender="enemy1"}}
     h.fresh();h.advance(8);assert(#h.sent==0)
+    h.dispose()
+end
+do
+    local h=new()
+    h.saved.selected="a"
+    h.saved.profiles={a={name="a",route={"rooma"},targets={"Goblin"},safeRoom="safe",partyAttack=true},
+        b={name="b",route={"rooma"},targets={"Goblin"},safeRoom="safe",partyAttack=false}}
+    h.api=P.setup(h.ctx)
+    assert(h.api.tactics.status().party_attack,"migrate selected legacy profile once")
+    h.api.request("wybierz","b")
+    assert(h.api.tactics.status().party_attack,"selecting a different terrain does not alter global state")
+    h.api.tactics.option("party_attack",false)
+    h.dispose()
+    h.api=P.setup(h.ctx)
+    assert(not h.api.tactics.status().party_attack,"explicit global OFF wins on reload")
     h.dispose()
 end
 print("PASS global independent tactics, manual Tower, persistence and stop semantics")

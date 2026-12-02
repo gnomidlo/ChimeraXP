@@ -151,7 +151,13 @@ return function(module)
         ctx:command{"exp taktyka",args="[on|off|status]",help="Taktyka drużyny",fn=function(arg)
             if arg=="on" then tactics.toggle(true)
             elseif arg=="off" or arg=="stop" then tactics.stop()
-            else ctx:report("Taktyka",{{"Stan",tactics.status().phase},{"Powód",tactics.status().detail}}) end
+            else
+                local s=tactics.status()
+                local function flag(v) return v and "WŁ." or "WYŁ." end
+                ctx:report("Taktyka",{{"Stan",s.phase},{"Powód",s.detail},
+                    {"Ochrona",flag(s.on)},{"Wspólny cel",flag(s.party_attack)},
+                    {"Dołączanie",flag(s.join_combat)},{"Doktryny",flag(s.doctrines)}})
+            end
         end}
         ctx:command{"exp hud",args="[on|off|diagnoza]",help="Widoczność i diagnostyka górnego paska",fn=function(arg)
             if arg=="diagnoza" then view:diagnose() else view:visible(arg~="off") end
