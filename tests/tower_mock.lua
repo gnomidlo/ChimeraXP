@@ -589,9 +589,9 @@ for _,mode in ipairs({"text","silent"}) do
     assert(st.rescans==(mode=="text" and 0 or 1),"Direction hint avoids full fallback rescan")
     h.text_line("Mozaiki wygasaja, bo od dawna nic sie tu nie dzieje")
     assert(not h.tower.status().started and h.tower.status().phase=="OFF")
-    local before=#h.sent
+    local before=#h.sent()
     h.run(30)
-    assert(#h.sent==before,"Ejection cancels timers, never attempts automatic reentry")
+    assert(#h.sent()==before,"Ejection cancels timers, never attempts automatic reentry")
 end
 print("Flee to cleared room, direction hint, silent fallback and ejection: PASS")
 
