@@ -552,9 +552,15 @@ function H.new(ctx,patrol,tactics,stop)
             panel:move(mx,my)
             panel:resize(mw,mh)
             self.menu_rect={x=mx,y=my,w=mw,h=mh}
+            -- A row slot can be reused as a section, toggle or member.
+            -- Native labels retain their creation stacking order; a background
+            -- created later can hide the existing title (e.g. party item3).
+            -- Remember the actual paint order, not the widget creation order.
+            local paint_order={}
             local function menu_widget(key,xx,yy,ww,hh,text,tint,bg,fn,html,style)
-                widget((catalog and "catalog_" or "")..key,panel,xx,yy,
-                    math.max(1,ww),math.max(1,hh),text,tint,bg,fn,html,style)
+                key=(catalog and "catalog_" or "")..key
+                widget(key,panel,xx,yy,math.max(1,ww),math.max(1,hh),text,tint,bg,fn,html,style)
+                paint_order[#paint_order+1]=key
             end
             local menu_meta={
                 party=ICON.party,member=ICON.member,member_advanced=ICON.sliders,
@@ -718,7 +724,16 @@ function H.new(ctx,patrol,tactics,stop)
                     short(note,math.max(1,math.floor((mw-36)/6.5))),
                     P.muted,P.panel,nil,nil,"footer")
             end
-            panel:show();if type(panel.raiseAll)=="function" then panel:raiseAll() end
+            panel:show()
+            if type(panel.raiseAll)=="function" then panel:raiseAll() end
+            -- raiseAll follows the container's existing window order.
+            -- Explicitly restore background -> row -> icon/text/badge order
+            -- after it, including on redraw and after changing menus.
+            for _,key in ipairs(paint_order) do
+                local label=self.labels[key].widget
+                if type(raiseWindow)=="function" then raiseWindow(prefix..key)
+                elseif type(label.raise)=="function" then label:raise() end
+            end
         else
             self.menu_rect=nil
             self.overlay:hide()

@@ -1,3 +1,7 @@
+## 0.7.0-beta.49 — Widoczność etykiet HUD
+
+- Przy ponownym użyciu etykiet menu odtwarzamy kolejność warstw: tło panelu i karty pozostają pod tekstem, ikonami i przełącznikami. Naprawia zasłoniętą nazwę „Ochrona innych graczy” po przejściu z Drużyny do Taktyki. Bez zmian w logice taktycznej.
+
 ## 0.7.0-beta.48 — Globalna taktyka
 
 - Ochrona, wspólny cel, dołączanie do walki i doktryny to niezależne, zapamiętywane ustawienia taktyki. Działają bez profilu expowiska i w ręcznej walce, z dotychczasowymi zabezpieczeniami. Ochrona innych graczy i wspólna zasłona nie są wymagane do wspólnego celu.
