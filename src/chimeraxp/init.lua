@@ -33,13 +33,15 @@ return function(module)
                     if t.started or t.pending or t.done then tower.stop("STOP /exp") end
                 end
             end,
+            party_attack_enabled=function() return tactics and tactics.status().party_attack or false end,
+            join_enabled=function() return tactics and tactics.status().join_combat or false end,
             set_party_attack=function(setting)
-                if not tower then return false end
-                local state=tower.status()
-                if not (state.started or state.pending or tower.in_tower()) then return false end
-                -- The real CLI and graphical HUD must both edit the Tower
-                -- setting, not the unrelated selected classic EXP profile.
-                tower.set_party_attack(setting)
+                if not tactics then return false end
+                if setting~="on" and setting~="off" then
+                    ctx.log.warn("Użycie: /exp druzyna on|off");return true
+                end
+                tactics.option("party_attack",setting=="on")
+                ctx.log.info("Taktyka: wspólny cel ataku "..(setting=="on" and "WŁĄCZONY" or "WYŁĄCZONY"))
                 return true
             end,
         })
@@ -47,8 +49,15 @@ return function(module)
         local base_snapshot=patrol.snapshot
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
-        local base_party=patrol.party_attack_enabled
-        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target)
+        local previous=base_snapshot().profile
+        local previous_tower=ctx:saved("tower",{})
+        local legacy_focus=(previous and previous.partyAttack==true) or
+            (type(previous_tower)=="table" and previous_tower.partyAttack==true) or false
+        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target,{
+            party_attack=function() return tactics and tactics.status().party_attack or false end,
+            join_combat=function() return tactics and tactics.status().join_combat or false end,
+            set_party_attack=function(setting) return tactics.option("party_attack",setting=="on") end,
+        })
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
         local function tower_status()
@@ -60,7 +69,8 @@ return function(module)
             local t=tower_status()
             if t then
                 s.started=t.started or t.pending or false;s.paused=t.paused;s.phase=t.phase
-                s.defensive_only=t.defensive_only;s.tower=true
+                if t.started or t.pending then s.defensive_only=t.defensive_only end
+                s.tower=true
                 s.reason=t.reason;s.economy=nil
             end
             return s
@@ -82,8 +92,7 @@ return function(module)
             return base_issuing() or tower.issuing_attack_order()
         end
         patrol.party_attack_enabled=function()
-            if tower_status() then return tower.party_attack_enabled() end
-            return base_party()
+            return tactics and tactics.status().party_attack or false
         end
         local stop_patrol=patrol.stop
         -- One dispatcher for the CLI, toolbar, dropdown and API requests.
@@ -137,12 +146,18 @@ return function(module)
             if t.pending then return tower.stop(reason) end
             return base_request("pauza")
         end
-        tactics=Tactics.new(ctx,Model,integration,patrol,changed)
+        tactics=Tactics.new(ctx,Model,integration,patrol,changed,legacy_focus)
         view=HUD.new(ctx,patrol,tactics,stop)
         ctx:command{"exp taktyka",args="[on|off|status]",help="Taktyka drużyny",fn=function(arg)
             if arg=="on" then tactics.toggle(true)
             elseif arg=="off" or arg=="stop" then tactics.stop()
-            else ctx:report("Taktyka",{{"Stan",tactics.status().phase},{"Powód",tactics.status().detail}}) end
+            else
+                local s=tactics.status()
+                local function flag(v) return v and "WŁ." or "WYŁ." end
+                ctx:report("Taktyka",{{"Stan",s.phase},{"Powód",s.detail},
+                    {"Ochrona",flag(s.on)},{"Wspólny cel",flag(s.party_attack)},
+                    {"Dołączanie",flag(s.join_combat)},{"Doktryny",flag(s.doctrines)}})
+            end
         end}
         ctx:command{"exp hud",args="[on|off|diagnoza]",help="Widoczność i diagnostyka górnego paska",fn=function(arg)
             if arg=="diagnoza" then view:diagnose() else view:visible(arg~="off") end

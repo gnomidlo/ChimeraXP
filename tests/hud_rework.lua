@@ -148,7 +148,7 @@ do
     assert(visible_item(h,"Automatyczna ochrona") and visible_item(h,"Ochrona innych graczy")
         and visible_item(h,"Wspólna zasłona drużyny") and visible_item(h,"Wycofanie za sojusznika")
         and visible_item(h,"Zasłona kilku wrogów") and visible_item(h,"Doktryny")
-        and visible_item(h,"Dołączanie do walki"),"all seven tactical toggles visible")
+        and visible_item(h,"Dołączanie do walki") and visible_item(h,"Wspólny cel ataku"),"all eight tactical toggles visible")
     assert(not api.hud.labels.page or api.hud.labels.page.widget.hidden,"no pagination on normal screen")
     api.tactics.option("doctrines",true)
     assert(visible_item(h,"Doktryny · nieznana") and visible_item(h,"Dołączanie do walki"))
@@ -315,12 +315,12 @@ do
     api.hud.labels.item1_state.widget.click()
     assert(api.tactics.status().on==was,
         "a second click returns the tactic engine to its previous state")
-    local old=api.snapshot().profile.partyAttack
+    local old=api.tactics.status().party_attack
     api.hud.labels.item2_state.widget.click()
-    assert(api.snapshot().profile.partyAttack~=old,
-        "attack badge uses the existing per-profile command")
+    assert(api.tactics.status().party_attack~=old,
+        "attack badge changes global preference")
     api.hud.labels.item2_state.widget.click()
-    assert(api.snapshot().profile.partyAttack==old,
+    assert(api.tactics.status().party_attack==old,
         "attack badge can return to its original state")
     assert(api.hud.labels.item4_state,"party renders a member status chip")
     api.hud.labels.item4.widget.click()
@@ -341,52 +341,31 @@ do
     assert(api.tactics.rows()[1].max_load==math.max(0,load-1),"load slider decrements through tactics.configure")
     h.dispose()
 end
--- Regression: the synthetic Tower profile must expose the actual state of
--- "Wspolny cel ataku", not an absent (falsey) partyAttack field.
--- Both the HUD and /exp druzyna command must configure Tower while it owns
--- the UI; the regular EXP terrain setting stays untouched.
+-- Same shared toggle in Tower, classic and manual mode.
 do
     local h=fixture();local api=h.api
     getRoomHashByID=function(id) if id==1 then return "rooma" end end
+    h.commands["exp druzyna"]("on")
+    local classic=api.snapshot().profiles.alpha.partyAttack
     h.p.room.area="Kregi Shoona, poziom 4 #852429670"
     h.p.room.area_id="3fa8938ee59274e7"
-    assert(api.tower.start(),"Tower mode must accept verified entry GMCP")
-    assert(h.triggers[ [[^Mozaika tli sie zimnym blaskiem\.]] ],"Tower return mosaic trigger present")
+    assert(api.tower.start())
     h.triggers[ [[^Mozaika tli sie zimnym blaskiem\.]] ]()
-    assert(api.tower.status().started,"Tower preflight should create active session")
+    assert(api.tower.status().started)
     api.hud:open("party")
-    local classic=api.snapshot().profiles.alpha.partyAttack
-    assert(api.snapshot().profile.partyAttack==true,
-        "Tower snapshot must display its own group-focus setting")
-    assert(api.hud.labels.item2_state.html:find("WŁ.",1,true),
-        "Tower group-focus switch is green when team orders are enabled")
+    assert(api.tactics.status().party_attack and api.tower.status().partyAttack)
     api.hud.labels.item2_state.widget.click()
-    assert(api.snapshot().profile.partyAttack==false
-        and api.tower.status().partyAttack==false
-        and api.party_attack_enabled()==false,"GUI OFF disables Tower party orders")
-    assert(api.hud.labels.item2_state.html:find("WYŁ.",1,true),
-        "Tower switch turns grey after clicking OFF")
-    assert(h.saved.tower.partyAttack==false,"Tower option persists")
-    assert(api.snapshot().profiles.alpha.partyAttack==classic,
-        "Tower switch must not mutate selected regular expowisko")
-    api.hud.labels.item2_state.widget.click()
-    assert(api.snapshot().profile.partyAttack==true and api.party_attack_enabled()==true,
-        "GUI ON enables Tower group attack")
-    assert(api.hud.labels.item2_state.html:find("WŁ.",1,true),
-        "Tower switch turns green after clicking ON")
-    h.commands["exp druzyna"]("off")
-    assert(api.tower.status().partyAttack==false
-        and api.snapshot().profile.partyAttack==false,
-        "Direct CLI edits the same Tower preference as the GUI")
+    assert(not api.tactics.status().party_attack and not api.tower.status().partyAttack
+        and not api.party_attack_enabled() and h.saved.tactics.party_attack==false)
+    assert(api.snapshot().profiles.alpha.partyAttack==classic)
+    h.commands["exp druzyna"]("on")
+    assert(api.tower.status().partyAttack and api.party_attack_enabled())
     api.tower.stop("Test: end")
     h.p.room.area=nil;h.p.room.area_id=nil
-    h.commands["exp druzyna"]("on")
-    assert(api.snapshot().profile.partyAttack==true,
-        "Outside Tower the same command still configures classic EXP")
-    assert(h.saved.tower.partyAttack==false,
-        "Editing classic EXP does not overwrite last Tower preference")
-    h.dispose()
-    getRoomHashByID=nil
+    assert(api.tactics.status().party_attack,"same setting after leaving Tower")
+    h.commands["exp druzyna"]("off")
+    assert(not api.tactics.status().party_attack and not api.tower.status().partyAttack)
+    h.dispose();getRoomHashByID=nil
 end
 -- After reload, STOP or a finished floor, the generic controls must infer
 -- Shoona from GMCP rather than launching the previously selected expowisko.

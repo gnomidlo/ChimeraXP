@@ -79,7 +79,7 @@ local function frontier(rooms,current)
     return best
 end
 
-function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
+function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical)
     local gmcp_api,mapper,walker=ctx:use("gmcp"),ctx:use("mapper"),ctx:use("walker")
     local config=ctx:saved("tower",{})
     if type(config)~="table" then config={} end
@@ -91,6 +91,10 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
     -- Tower and classic patrol have independent group-focus settings.
     -- Existing Tower sessions have always sent a group attack order.
     if type(config.partyAttack)~="boolean" then config.partyAttack=true end
+    local function party_enabled()
+        if tactical then return tactical.party_attack() end
+        return config.partyAttack
+    end
     config.autoAscent=config.autoAscent==true
     -- Small persistent history of scores issued by the server, not a local
     -- estimate from the number of mobs or a guessed boss threshold.
@@ -612,6 +616,39 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             pause("Zbieranie: "..tostring(why))
         end
     end
+    -- Fast execution during Tower, governed by the global tactical setting.
+    -- Recheck after the opening command, including an idle or divergent ally.
+    local function order_party(r,group,id,combat_state,force)
+        if not party_enabled() or not run or run.paused or run.retreat then return false end
+        local me
+        for _,m in ipairs(group.members or {}) do
+            if m.self==1 or m.self==true then me=m.id;break end
+        end
+        if not me or tostring(group.leader)~=tostring(me) then return false end
+        local others,mismatch=0,false
+        local targets={}
+        for _,rel in ipairs(combat_state and combat_state.relations or {}) do
+            targets[tostring(rel.attacker)]=tostring(rel.defender)
+        end
+        for _,m in ipairs(group.members or {}) do
+            if m.id and m.id~=me and (m.here==1 or m.here==true) then
+                others=others+1
+                if targets[tostring(m.id)]~=id then mismatch=true end
+            end
+        end
+        if others==0 or (not force and not mismatch) then return false end
+        if os.time()<(run.manual_party_until or 0) then return mismatch end
+        local previous=run.party_order
+        if previous and previous.room==r.id and previous.id==id and os.time()-previous.at<7 then return mismatch end
+        run.party_order={room=r.id,id=id,at=os.time()}
+        send_own("rozkaz druzynie zaatakowac "..id,true)
+        return mismatch
+    end
+    ctx:on("sysDataSendRequest",function(_,command)
+        if run and run.started and not ours and trim(command):lower():match("^rozkaz%s+druzynie%s+zaatakowac%s") then
+            run.manual_party_until=os.time()+15
+        end
+    end)
     local function attack(r,enemies_list,combat_state,in_combat)
         local best=enemies_list[1]
         local active_target
@@ -627,18 +664,9 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         for _,e in ipairs(enemies_list) do if e.id==active_target then actual=e;break end end
         if actual then
             -- Shield interception: keep the confirmed target instead of spamming 'zabij'.
-            local assisted=run.pending_attack and run.pending_attack.assist
             run.pending_attack=nil
             run.phase="COMBAT"
-            if assisted and config.partyAttack then
-                local me
-                for _,m in ipairs(group.members or {}) do
-                    if m.self==1 or m.self==true then me=m.id;break end
-                end
-                if me and tostring(group.leader)==tostring(me) then
-                    send_own("rozkaz druzynie zaatakowac "..actual.id,true)
-                end
-            end
+            if order_party(r,group,actual.id,combat_state,false) then queue(1) end
             return
         end
         if run.pending_attack and run.pending_attack.room==r.id then
@@ -652,7 +680,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             end
         end
         local ally_target
-        if in_combat and not active_target and assist_target then
+        if in_combat and not active_target and assist_target and (not tactical or tactical.join_combat()) then
             local eligible={}
             for _,e in ipairs(enemies_list) do eligible[e.id]=true end
             ally_target=assist_target(gmcp_api,function(e) return eligible[e.id]==true end)
@@ -662,18 +690,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         if not send_own(ally_target and "wesprzyj" or "zabij "..best.id,true) then return end
         -- Wait for the server's actual target before ordering the team.
         if ally_target then queue(1);return end
-        local group_members=group.members or {}
-        local me
-        for _,member in ipairs(group_members) do if member.self==1 or member.self==true then me=member.id end end
-        if me and tostring(group.leader)==tostring(me) then
-            local others=0
-            for _,member in ipairs(group_members) do
-                if member.id and member.id~=me and (member.here==1 or member.here==true) then others=others+1 end
-            end
-            if others>0 and config.partyAttack then
-                send_own("rozkaz druzynie zaatakowac "..best.id,true)
-            end
-        end
+        order_party(r,group,best.id,combat_state,true)
         queue(1)
     end
     local function route_to_safe(r,in_combat)
@@ -869,13 +886,13 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         if not a then
             return {started=false,paused=false,pending=start_pending~=nil,
                 phase=start_pending and "VERIFY_ENTRY" or "OFF",defensive_only=true,
-                partyAttack=config.partyAttack,level=tower_info(current())}
+                partyAttack=party_enabled(),level=tower_info(current())}
         end
         local rooms,cleared=0,0
         for _,n in pairs(a.rooms) do rooms=rooms+1;if n.cleared then cleared=cleared+1 end end
         return {started=a.started,paused=a.paused,phase=a.phase,defensive_only=
             not a.started or a.paused or (a.phase~="COMBAT" and a.phase~="ENGAGING"),
-            partyAttack=config.partyAttack,level=a.level,area_id=a.area_id,rooms=rooms,cleared=cleared,
+            partyAttack=party_enabled(),level=a.level,area_id=a.area_id,rooms=rooms,cleared=cleared,
             exit=a.exit,mosaic=a.exit and a.rooms[a.exit] and a.rooms[a.exit].mosaic,
             safe=a.safe,reason=a.reason,done=a.done or false,
             score=a.score,server_clear=a.server_clear or false,
@@ -1053,6 +1070,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             message("Uzycie: /exp druzyna on lub /exp druzyna off.",true)
             return false
         end
+        if tactical then return tactical.set_party_attack(setting) end
         config.partyAttack=setting=="on"
         persist()
         message("Wspolny cel ataku "..(config.partyAttack and "WLACZONY" or "WYLACZONY")..
@@ -1338,7 +1356,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         in_tower=function() return tower_info(current())~=nil end,
         issuing_attack_order=function() return ours end,
         party_attack_enabled=function()
-            return run and run.started and not run.paused and config.partyAttack or false
+            return party_enabled()==true
         end,
         set_party_attack=set_party_attack,
         path=path,frontier=frontier}

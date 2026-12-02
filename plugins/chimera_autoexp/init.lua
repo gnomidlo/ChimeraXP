@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.47",
+    version = "0.7.0-beta.48",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -542,7 +542,8 @@ return {
         -- 'zabij'. Align everyone on the ACTUAL target when the leader's
         -- priority change did not land. Never use this to command non-leaders.
         function safety.order_party_target(p, id, force)
-            if not (p.partyAttack and started and not paused and not dry) or
+            if not ((hooks.party_attack_enabled and hooks.party_attack_enabled() or
+                (not hooks.party_attack_enabled and p.partyAttack)) and started and not paused and not dry) or
                 safety.blind or safety.dark or not valid_id(id) or not ready_entities() then return end
             local packet=gmcp_api.entities()
             local enemy
@@ -1674,7 +1675,8 @@ return {
                         safety.priority_hold=nil
                     end
                 end
-                if not current_target and os.time()>=(safety.manual_join_until or 0) then
+                if not current_target and (not hooks.join_enabled or hooks.join_enabled())
+                    and os.time()>=(safety.manual_join_until or 0) then
                     local ally_target=assist_target(p)
                     if ally_target then
                         if dry then return end
@@ -2360,7 +2362,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.47 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.48 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2487,7 +2489,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.47"},
+                {"Wersja", "0.7.0-beta.48"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3325,6 +3327,7 @@ return {
             status=status,
             issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
+                if hooks.party_attack_enabled then return hooks.party_attack_enabled() end
                 local p=profile()
                 return p and p.partyAttack==true or false
             end,
@@ -3544,7 +3547,7 @@ local function frontier(rooms,current)
     return best
 end
 
-function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
+function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical)
     local gmcp_api,mapper,walker=ctx:use("gmcp"),ctx:use("mapper"),ctx:use("walker")
     local config=ctx:saved("tower",{})
     if type(config)~="table" then config={} end
@@ -3556,6 +3559,10 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
     -- Tower and classic patrol have independent group-focus settings.
     -- Existing Tower sessions have always sent a group attack order.
     if type(config.partyAttack)~="boolean" then config.partyAttack=true end
+    local function party_enabled()
+        if tactical then return tactical.party_attack() end
+        return config.partyAttack
+    end
     config.autoAscent=config.autoAscent==true
     -- Small persistent history of scores issued by the server, not a local
     -- estimate from the number of mobs or a guessed boss threshold.
@@ -4077,6 +4084,39 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             pause("Zbieranie: "..tostring(why))
         end
     end
+    -- Fast execution during Tower, governed by the global tactical setting.
+    -- Recheck after the opening command, including an idle or divergent ally.
+    local function order_party(r,group,id,combat_state,force)
+        if not party_enabled() or not run or run.paused or run.retreat then return false end
+        local me
+        for _,m in ipairs(group.members or {}) do
+            if m.self==1 or m.self==true then me=m.id;break end
+        end
+        if not me or tostring(group.leader)~=tostring(me) then return false end
+        local others,mismatch=0,false
+        local targets={}
+        for _,rel in ipairs(combat_state and combat_state.relations or {}) do
+            targets[tostring(rel.attacker)]=tostring(rel.defender)
+        end
+        for _,m in ipairs(group.members or {}) do
+            if m.id and m.id~=me and (m.here==1 or m.here==true) then
+                others=others+1
+                if targets[tostring(m.id)]~=id then mismatch=true end
+            end
+        end
+        if others==0 or (not force and not mismatch) then return false end
+        if os.time()<(run.manual_party_until or 0) then return mismatch end
+        local previous=run.party_order
+        if previous and previous.room==r.id and previous.id==id and os.time()-previous.at<7 then return mismatch end
+        run.party_order={room=r.id,id=id,at=os.time()}
+        send_own("rozkaz druzynie zaatakowac "..id,true)
+        return mismatch
+    end
+    ctx:on("sysDataSendRequest",function(_,command)
+        if run and run.started and not ours and trim(command):lower():match("^rozkaz%s+druzynie%s+zaatakowac%s") then
+            run.manual_party_until=os.time()+15
+        end
+    end)
     local function attack(r,enemies_list,combat_state,in_combat)
         local best=enemies_list[1]
         local active_target
@@ -4092,18 +4132,9 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         for _,e in ipairs(enemies_list) do if e.id==active_target then actual=e;break end end
         if actual then
             -- Shield interception: keep the confirmed target instead of spamming 'zabij'.
-            local assisted=run.pending_attack and run.pending_attack.assist
             run.pending_attack=nil
             run.phase="COMBAT"
-            if assisted and config.partyAttack then
-                local me
-                for _,m in ipairs(group.members or {}) do
-                    if m.self==1 or m.self==true then me=m.id;break end
-                end
-                if me and tostring(group.leader)==tostring(me) then
-                    send_own("rozkaz druzynie zaatakowac "..actual.id,true)
-                end
-            end
+            if order_party(r,group,actual.id,combat_state,false) then queue(1) end
             return
         end
         if run.pending_attack and run.pending_attack.room==r.id then
@@ -4117,7 +4148,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             end
         end
         local ally_target
-        if in_combat and not active_target and assist_target then
+        if in_combat and not active_target and assist_target and (not tactical or tactical.join_combat()) then
             local eligible={}
             for _,e in ipairs(enemies_list) do eligible[e.id]=true end
             ally_target=assist_target(gmcp_api,function(e) return eligible[e.id]==true end)
@@ -4127,18 +4158,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         if not send_own(ally_target and "wesprzyj" or "zabij "..best.id,true) then return end
         -- Wait for the server's actual target before ordering the team.
         if ally_target then queue(1);return end
-        local group_members=group.members or {}
-        local me
-        for _,member in ipairs(group_members) do if member.self==1 or member.self==true then me=member.id end end
-        if me and tostring(group.leader)==tostring(me) then
-            local others=0
-            for _,member in ipairs(group_members) do
-                if member.id and member.id~=me and (member.here==1 or member.here==true) then others=others+1 end
-            end
-            if others>0 and config.partyAttack then
-                send_own("rozkaz druzynie zaatakowac "..best.id,true)
-            end
-        end
+        order_party(r,group,best.id,combat_state,true)
         queue(1)
     end
     local function route_to_safe(r,in_combat)
@@ -4334,13 +4354,13 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         if not a then
             return {started=false,paused=false,pending=start_pending~=nil,
                 phase=start_pending and "VERIFY_ENTRY" or "OFF",defensive_only=true,
-                partyAttack=config.partyAttack,level=tower_info(current())}
+                partyAttack=party_enabled(),level=tower_info(current())}
         end
         local rooms,cleared=0,0
         for _,n in pairs(a.rooms) do rooms=rooms+1;if n.cleared then cleared=cleared+1 end end
         return {started=a.started,paused=a.paused,phase=a.phase,defensive_only=
             not a.started or a.paused or (a.phase~="COMBAT" and a.phase~="ENGAGING"),
-            partyAttack=config.partyAttack,level=a.level,area_id=a.area_id,rooms=rooms,cleared=cleared,
+            partyAttack=party_enabled(),level=a.level,area_id=a.area_id,rooms=rooms,cleared=cleared,
             exit=a.exit,mosaic=a.exit and a.rooms[a.exit] and a.rooms[a.exit].mosaic,
             safe=a.safe,reason=a.reason,done=a.done or false,
             score=a.score,server_clear=a.server_clear or false,
@@ -4518,6 +4538,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
             message("Uzycie: /exp druzyna on lub /exp druzyna off.",true)
             return false
         end
+        if tactical then return tactical.set_party_attack(setting) end
         config.partyAttack=setting=="on"
         persist()
         message("Wspolny cel ataku "..(config.partyAttack and "WLACZONY" or "WYLACZONY")..
@@ -4803,7 +4824,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target)
         in_tower=function() return tower_info(current())~=nil end,
         issuing_attack_order=function() return ours end,
         party_attack_enabled=function()
-            return run and run.started and not run.paused and config.partyAttack or false
+            return party_enabled()==true
         end,
         set_party_attack=set_party_attack,
         path=path,frontier=frontier}
@@ -4875,6 +4896,10 @@ function M.defaults(raw)
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
         retreat=raw.retreat==true,minions={},profiles={},
         self_profile=type(raw.self_profile)=="table" and profile(raw.self_profile,migrating) or nil}
+    -- Nil is accepted only for callers of the legacy pure planner. The
+    -- installed controller always migrates this to an explicit global flag.
+    if raw.party_attack~=nil then c.party_attack=raw.party_attack==true end
+    c.protection=raw.protection==true
     if c.mass_min>c.mass_max then c.mass_max=c.mass_min end
     for i=1,2 do
         local p=type(raw.minions)=="table" and raw.minions[i] or {}
@@ -5165,7 +5190,7 @@ function M.explain_cover(s,c,enabled,blocked,protected)
     return table.concat(lines,"; ")
 end
 
-function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
+function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
     enabled,blocked=enabled or {},blocked or {}
     local me=s.self_id
     local out={}
@@ -5324,7 +5349,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
 
     -- Attack alignment is deliberately lower priority than any rescue.
     -- "wesprzyj" and team attack orders do not consume maneuver cooldowns.
-    if not focus then
+    if not focus and c.party_attack~=false and not suppress_team_attack then
         local target=s.targets[me]
         local valid_target=target and s.enemies[target]
             and s.enemies[target].relation=="hostile"
@@ -5342,7 +5367,8 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
                 end
             end
         end
-        if valid_target and c.team_orders and c.team_broadcast
+        if valid_target and (c.party_attack==true or
+            (c.party_attack==nil and c.team_orders and c.team_broadcast))
             and s.group_complete and s.leader==me and enabled[4]
             and not blocked_for(blocked,4,"support") and not suppress_team_attack then
             local mismatch=false
@@ -5361,6 +5387,11 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
         end
     end
 
+    if protection==false then
+        for i=#out,1,-1 do
+            if out[i].kind~="support" and out[i].kind~="team_attack" then table.remove(out,i) end
+        end
+    end
     table.sort(out,function(a,b)
         if a.priority~=b.priority then return a.priority>b.priority end
         if (a.safety_gain or 0)~=(b.safety_gain or 0) then
@@ -5533,20 +5564,25 @@ end
 factories["tactics"] = function()
 -- One in-flight maneuver. Every plan is re-evaluated against current GMCP.
 local T={}
-function T.new(ctx,M,integration,patrol,changed)
+function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     local gmcp=ctx:use("gmcp")
     local api={};for k,v in pairs(gmcp) do api[k]=v end
     api.char=api.char or function() return {} end
     local persisted=ctx:saved("tactics",nil)
     local imported=persisted or integration.migrate_tactics()
     local config=M.defaults(imported or {})
+    -- One-time migration: existing explicit global value wins; otherwise
+    -- preserve an opt-in from the selected profile, saved Tower or old team flags.
+    if legacy_focus~=nil and config.party_attack==nil then
+        config.party_attack=legacy_focus==true or (config.team_orders and config.team_broadcast)
+    end
     if not config.self_profile then
         config.self_profile=M.profile_defaults({role=config.role})
     end
     config.confirmed_minions=type(persisted)=="table" and type(persisted.confirmed_minions)=="table" and persisted.confirmed_minions or {}
     -- Collective commands need live server verification before opt-in.
     if not persisted then config.team_broadcast=false end
-    local S={on=false,phase="WYŁĄCZONA",detail="Automatyka po uruchomieniu jest wyłączona.",
+    local S={on=config.protection,phase="WYŁĄCZONA",detail="Brak aktywnych funkcji taktyki.",
         enabled={true,true,true,true},received={},blocked={0,0,0,0},support={0,0,0,0},
         retreat_until=0,last={},transfers={},pending=nil,barrier=0,destroyed=false,sending=false,
         actor_ready_at={},health={},threat=nil,
@@ -5763,23 +5799,39 @@ function T.new(ctx,M,integration,patrol,changed)
         end
         return false
     end
-    function E.stop(reason)
-        S.on=false;S.pending=nil;S.received={};doctrine_reset();S.join_until=0
-        S.barrier=math.max(S.barrier,now()+3)
-        phase("WYŁĄCZONA",reason or "Zatrzymano taktykę.")
+    local function active()
+        return S.on or config.party_attack==true or config.join_combat or config.doctrines
     end
-    function E.toggle(value)
-        if S.destroyed then return false end
-        if value==false or (value==nil and S.on) then E.stop();return true end
-        local reason=integration.check(nil)
-        if reason then phase("BLOKADA",reason);return false,reason end
-        S.on=true;S.pending=nil;S.barrier=now()+5;doctrine_reset();S.join_until=0
-        -- The current, room-validated GMCP snapshot is sufficient to start.
-        -- Waiting for three *new* packets can stall protection indefinitely.
+    local function activate()
         local current=snapshot()
         S.received=current and {entities=now(),group=now(),combat=now()} or {}
         collect_health()
-        phase("SYNCHRONIZACJA",current and "Oceniam zagrozenia druzyny." or "Czekam na aktualne dane GMCP.")
+        phase("SYNCHRONIZACJA",current and "Oceniam stan drużyny." or "Czekam na aktualne dane GMCP.")
+    end
+    function E.stop(reason)
+        S.on=false;config.protection=false;config.party_attack=false
+        config.join_combat=false;config.doctrines=false
+        S.pending=nil;S.received={};doctrine_reset();S.join_until=0
+        S.barrier=math.max(S.barrier,now()+3)
+        save()
+        phase("WYŁĄCZONA",reason or "Zatrzymano wszystkie funkcje taktyki.")
+    end
+    function E.toggle(value)
+        if S.destroyed then return false end
+        local enable=value==true or (value==nil and not S.on)
+        if enable then
+            local reason=integration.check(nil)
+            if reason then phase("BLOKADA",reason);return false,reason end
+        end
+        local was=active()
+        S.on=enable;config.protection=enable
+        if not enable and S.pending and S.pending.kind~="support" and S.pending.kind~="team_attack" then S.pending=nil end
+        if enable then
+            S.barrier=now()+5
+            if not was then activate() end
+        end
+        save()
+        if not active() then phase("WYŁĄCZONA","Brak aktywnych funkcji taktyki.") else notify() end
         return true
     end
     function E.rows()
@@ -5841,10 +5893,17 @@ function T.new(ctx,M,integration,patrol,changed)
     function E.option(key,value)
         if S.destroyed then return false end
         if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass"
-            or key=="doctrines" or key=="join_combat" then
+            or key=="doctrines" or key=="join_combat" or key=="party_attack" then
+            local was=active()
             config[key]=value==true
             if key=="doctrines" then doctrine_reset() end
-            save();notify();return true
+            if key=="join_combat" then S.join_until=0 end
+            if key=="party_attack" and not config.party_attack and S.pending
+                and (S.pending.kind=="support" or S.pending.kind=="team_attack") then S.pending=nil end
+            if not was and active() then activate() end
+            save()
+            if not active() then phase("WYŁĄCZONA","Brak aktywnych funkcji taktyki.") else notify() end
+            return true
         end
         return false
     end
@@ -5863,17 +5922,17 @@ function T.new(ctx,M,integration,patrol,changed)
         return {on=S.on,phase=S.phase,detail=S.detail,pending=S.pending and S.pending.kind,
             threat=S.threat,ambiguous=S.ambiguous,team_orders=config.team_orders,
             team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass,
-            doctrines=config.doctrines,join_combat=config.join_combat,
+            doctrines=config.doctrines,join_combat=config.join_combat,party_attack=config.party_attack==true,
             doctrine=S.doctrine and doctrine_names[S.doctrine] or nil,
             doctrine_detail=S.doctrine_failed and "Brak potwierdzenia; przełącz Doktryny ponownie."
                 or S.doctrine_wait and "Oczekuję na potwierdzenie" or nil}
     end
     local function invalid_room()
         S.received={};S.pending=nil;S.health={};S.threat=nil
-        if S.on then phase("SYNCHRONIZACJA","Nowa lokacja: czekam na aktualne dane.") end
+        if active() then phase("SYNCHRONIZACJA","Nowa lokacja: czekam na aktualne dane.") end
     end
     local function evaluate()
-        if S.destroyed or not S.on then return end
+        if S.destroyed or not active() then return end
         local reason=integration.check(nil)
         if reason then phase("BLOKADA",reason);return end
         local xp=patrol.status()
@@ -5933,17 +5992,17 @@ function T.new(ctx,M,integration,patrol,changed)
                 if not confirmed or confirmed.id~=pet.id or not current or current.name~=confirmed.name then blocked[i+1]=true end
             end
         end
-        -- AutoExp already issues the initial party attack order when enabled.
-        -- Keep automatic covers, but never duplicate its target alignment.
-        local suppress_attack = xp.started and patrol.party_attack_enabled
-            and patrol.party_attack_enabled()
+        -- During an expedition its existing immediate attack executor reads
+        -- the very same global switches. Never issue a parallel focus order.
+        local suppress_attack = xp.started or (not S.on and config.party_attack~=true)
+            or (not S.on and S.threat and S.threat.level=="critical")
         if xp.defensive_only then
             for ch=2,4 do
                 if type(blocked[ch])=="table" then blocked[ch].support=true end
             end
             suppress_attack=true
         end
-        local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
+        local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack,S.on)
         -- Life-saving formation actions take precedence. Doctrine selection is
         -- independent of formation cooldown and also runs during recovery.
         local routine=not d or d.kind=="support" or d.kind=="team_attack"
@@ -5974,8 +6033,9 @@ function T.new(ctx,M,integration,patrol,changed)
             if #missing>0 then
                 table.sort(missing)
                 local wait=math.ceil(math.max(0,S.blocked[4]-t,S.support[4]-t))
-                local why=not config.team_orders and "włącz Rozkazy graczom"
-                    or not config.team_broadcast and "włącz Rozkazy zbiorowe"
+                local why=config.party_attack==false and "włącz Wspólny cel ataku"
+                    or config.party_attack==nil and not config.team_orders and "włącz Rozkazy graczom"
+                    or config.party_attack==nil and not config.team_broadcast and "włącz Rozkazy zbiorowe"
                     or s.leader~=s.self_id and "nie prowadzisz drużyny"
                     or wait>0 and ("odnowienie/ręczna blokada: "..wait.." s")
                     or "sprawdź udział jednostek, rezerwę i blokady pachołków"
@@ -6189,6 +6249,8 @@ function T.new(ctx,M,integration,patrol,changed)
             phase("ODNOWIENIE","Jednostka nadal łapie równowagę; lokalny odstęp przedłużony.")
         else phase("BLOKADA","Nie rozpoznano jednoznacznie jednostki z komunikatu równowagi.") end
     end)
+    if legacy_focus~=nil then save() end
+    if active() then activate() end
     ctx:timer(0.5,schedule,true)
     ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil end)
     detect()
@@ -6373,11 +6435,9 @@ function H.new(ctx,patrol,tactics,stop)
             title="Drużyna"
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
                 "Zasłania zagrożonych członków drużyny",ICON.shield)
-            if p then
-                toggle("Wspólny cel ataku",p.partyAttack,
-                    function() request("druzyna",p.partyAttack and "off" or "on") end,
-                    "Dowódca wydaje rozkaz ataku podczas expienia",ICON.attack)
-            else add(ICON.attack.." Wspólny cel: wybierz expowisko",nil,P.muted,"hint") end
+            toggle("Wspólny cel ataku",ts.party_attack,
+                function() tactics.option("party_attack",not ts.party_attack) end,
+                "Globalny cel drużyny, także bez expienia",ICON.attack)
             add("CZŁONKOWIE DRUŻYNY",nil,P.lavender,"section")
             for _,r in ipairs(rows) do
                 local id=r.id
@@ -6441,6 +6501,8 @@ function H.new(ctx,patrol,tactics,stop)
             title="Taktyka drużyny"
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
                 nil,ICON.shield)
+            toggle("Wspólny cel ataku",ts.party_attack,function() tactics.option("party_attack",not ts.party_attack) end,
+                nil,ICON.attack)
             for _,entry in ipairs({{"team_orders","Ochrona innych graczy"},
                 {"team_broadcast","Wspólna zasłona drużyny"},
                 {"retreat","Wycofanie za sojusznika"},
@@ -6456,7 +6518,7 @@ function H.new(ctx,patrol,tactics,stop)
                 ts.doctrines and ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP",ICON.star)
             toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
                 nil,ICON.attack)
-            note="Stan: "..ts.phase.." · Wymagana aktywna ochrona."
+            note="Stan: "..ts.phase.." · Ustawienia globalne."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -6704,7 +6766,7 @@ function H.new(ctx,patrol,tactics,stop)
             local function item_height(item)
                 if item.kind=="section" then return 25 end
                 if item.kind=="toggle" then
-                    return compact_tactics and not item.description and 30 or 43
+                    return compact_tactics and (item.description and 37 or 25) or 43
                 end
                 if item.kind=="member" then return 40 end
                 if item.kind=="slider" then return 76 end
@@ -7010,13 +7072,15 @@ return function(module)
                     if t.started or t.pending or t.done then tower.stop("STOP /exp") end
                 end
             end,
+            party_attack_enabled=function() return tactics and tactics.status().party_attack or false end,
+            join_enabled=function() return tactics and tactics.status().join_combat or false end,
             set_party_attack=function(setting)
-                if not tower then return false end
-                local state=tower.status()
-                if not (state.started or state.pending or tower.in_tower()) then return false end
-                -- The real CLI and graphical HUD must both edit the Tower
-                -- setting, not the unrelated selected classic EXP profile.
-                tower.set_party_attack(setting)
+                if not tactics then return false end
+                if setting~="on" and setting~="off" then
+                    ctx.log.warn("Użycie: /exp druzyna on|off");return true
+                end
+                tactics.option("party_attack",setting=="on")
+                ctx.log.info("Taktyka: wspólny cel ataku "..(setting=="on" and "WŁĄCZONY" or "WYŁĄCZONY"))
                 return true
             end,
         })
@@ -7024,8 +7088,15 @@ return function(module)
         local base_snapshot=patrol.snapshot
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
-        local base_party=patrol.party_attack_enabled
-        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target)
+        local previous=base_snapshot().profile
+        local previous_tower=ctx:saved("tower",{})
+        local legacy_focus=(previous and previous.partyAttack==true) or
+            (type(previous_tower)=="table" and previous_tower.partyAttack==true) or false
+        tower=Tower.new(ctx,base_status,integration,changed,TowerLoot,module("safety").assist_target,{
+            party_attack=function() return tactics and tactics.status().party_attack or false end,
+            join_combat=function() return tactics and tactics.status().join_combat or false end,
+            set_party_attack=function(setting) return tactics.option("party_attack",setting=="on") end,
+        })
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
         local function tower_status()
@@ -7037,7 +7108,8 @@ return function(module)
             local t=tower_status()
             if t then
                 s.started=t.started or t.pending or false;s.paused=t.paused;s.phase=t.phase
-                s.defensive_only=t.defensive_only;s.tower=true
+                if t.started or t.pending then s.defensive_only=t.defensive_only end
+                s.tower=true
                 s.reason=t.reason;s.economy=nil
             end
             return s
@@ -7059,8 +7131,7 @@ return function(module)
             return base_issuing() or tower.issuing_attack_order()
         end
         patrol.party_attack_enabled=function()
-            if tower_status() then return tower.party_attack_enabled() end
-            return base_party()
+            return tactics and tactics.status().party_attack or false
         end
         local stop_patrol=patrol.stop
         -- One dispatcher for the CLI, toolbar, dropdown and API requests.
@@ -7114,12 +7185,18 @@ return function(module)
             if t.pending then return tower.stop(reason) end
             return base_request("pauza")
         end
-        tactics=Tactics.new(ctx,Model,integration,patrol,changed)
+        tactics=Tactics.new(ctx,Model,integration,patrol,changed,legacy_focus)
         view=HUD.new(ctx,patrol,tactics,stop)
         ctx:command{"exp taktyka",args="[on|off|status]",help="Taktyka drużyny",fn=function(arg)
             if arg=="on" then tactics.toggle(true)
             elseif arg=="off" or arg=="stop" then tactics.stop()
-            else ctx:report("Taktyka",{{"Stan",tactics.status().phase},{"Powód",tactics.status().detail}}) end
+            else
+                local s=tactics.status()
+                local function flag(v) return v and "WŁ." or "WYŁ." end
+                ctx:report("Taktyka",{{"Stan",s.phase},{"Powód",s.detail},
+                    {"Ochrona",flag(s.on)},{"Wspólny cel",flag(s.party_attack)},
+                    {"Dołączanie",flag(s.join_combat)},{"Doktryny",flag(s.doctrines)}})
+            end
         end}
         ctx:command{"exp hud",args="[on|off|diagnoza]",help="Widoczność i diagnostyka górnego paska",fn=function(arg)
             if arg=="diagnoza" then view:diagnose() else view:visible(arg~="off") end

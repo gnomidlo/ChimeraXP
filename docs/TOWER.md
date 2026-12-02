@@ -19,7 +19,7 @@ Górny pasek i `/exp start`, `/exp pauza`, `/exp wznow`, `/exp stop` rozpoznają
 | `/exp wieza start` | Rozpoczęcie od komnaty wejściowej |
 | `/exp wieza auto on` / `/exp wieza auto off` | Opcjonalny automatyczny awans (domyślnie wyłączony) |
 | `/exp wieza sesja` | Wyniki kolejnych pięter i suma punktów zdobytych w aktualnej sesji |
-| `/exp druzyna on` / `off` | Włączenie/wyłączenie wspólnego celu drużyny **dla Wieży** podczas jej działania; to samo co przełącznik w HUD |
+| `/exp druzyna on` / `off` | Włączenie/wyłączenie globalnego wspólnego celu drużyny; to samo co przełącznik w HUD |
 | `/exp wieza status` | Stan, poziom, liczba odwiedzonych/oczyszczonych pokoi, mozaika, punkty z serwera i gotowość przejścia |\n| `/exp wieza punkty` | Ostatnia punktacja zapisana z komunikatu serwera: poziom, zdobyte, razem |\n| `/exp wieza historia` | Ostatnie 10 wyników z historii (maksymalnie 50 przechowywanych) |
 | `/exp wieza pauza` / `wznow` / `stop` | Kontrola jednego piętra |
 | `/exp wieza lup lista` | Aktualne kategorie przedmiotów |
@@ -32,7 +32,7 @@ Zbieracz nie uruchamia się w pustych pomieszczeniach: wymaga rozpoznania wrogie
 
 ## Wspólny cel ataku podczas eksploracji Wieży
 
-Opcja **Wspólny cel ataku** w menu Drużyna pokazuje ustawienie aktualnego automatu. Podczas eksploracji Wieży jest to osobna, zapamiętywana opcja `tower.partyAttack` (domyślnie **włączona**, zgodnie z dotychczasowym zachowaniem). Po wyłączeniu Wieża nadal samodzielnie atakuje NPC, ale nie wysyła `rozkaz druzynie zaatakowac <ID>`. Podczas działania Wieży komenda `/exp druzyna on|off` steruje tym samym ustawieniem. Gdy Wieża nie jest uruchomiona, przełącznik i komenda dotyczą wybranego klasycznego expowiska. Ustawienia klasycznego EXP i Wieży nie nadpisują się nawzajem.
+Opcja **Wspólny cel ataku** w menu Drużyna i Taktyka jest globalna, niezależna od wybranego expowiska i Wieży. Po wyłączeniu Wieża nadal samodzielnie atakuje NPC, ale nie wysyła `rozkaz druzynie zaatakowac <ID>`. Komenda `/exp druzyna on|off` zmienia ten sam przełącznik także poza wyprawą. **Dołączanie do walki** jest odrębnym globalnym ustawieniem odpowiedzialnym za `wesprzyj`.
 
 ## Punkty Kręgów i otwarcie mozaiki
 

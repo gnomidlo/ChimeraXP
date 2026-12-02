@@ -1,3 +1,5 @@
+> **Globalna taktyka (beta.48):** Ochrona, Wspólny cel ataku, Dołączanie do walki i Doktryny działają niezależnie od siebie i od profilu wyprawy. `/exp druzyna on|off` zmienia globalny cel. `/exp taktyka off` wyłącza wszystkie funkcje taktyki; `/exp stop` zatrzymuje wyprawę. Rozłączenie wyłącza automatyczne działania.
+
 # ChimeraXP — wyprawy, role drużyny i auto-zarobek
 
 **0.7.0-beta.42** dla Mudleta i oficjalnej Chimery **5.x**. Wspólny, zwięzły górny HUD łączy patrol ChimeraXP z przebudowaną taktyką wywodzącą się z Tacticus NG beta.15. Wizualnie uzupełnia ChimeraVIP; nie wymaga ChimeraVIP do działania.
@@ -20,7 +22,7 @@ Rozpakuj cały ZIP, uruchom `install.cmd` i wybierz katalog profilu Mudleta. Po 
 
 W komnacie wejściowej piętra kliknij ▶ na górnym pasku lub wpisz `/exp start` (ew. `/exp wieza start`). W Kręgach Shoona wspólne przyciski i komendy start/pauza/wznow/stop sterują Wieżą, a poza nimi klasycznym EXP. Moduł sam wysyła `ob mozaike` i uruchamia eksplorację **dopiero po potwierdzeniu mozaiki powrotnej**. Nie wymaga konkretnej nazwy pokoju. Komnata startowa ma trwały błękitny kolor pokoju w mapperze. Zbieranie uruchamia się tylko w pokojach, w których wystąpiło spotkanie z wrogami lub potwierdzona walka/zabicie; puste korytarze są pomijane. Moduł sam odkrywa pomieszczenia, walczy z NPC o relacji `hostile` lub `neutral`, zbiera wybrane łupy i zatrzymuje się **na aktywnej mozaice wyjściowej**. Domyślnie kończy na mozaice. Włącz `/exp wieza auto on` przed startem, aby samodzielnie przechodził na kolejne piętra po weryfikacji aktywnej mozaiki, HP i nowego wejścia. `/exp wieza auto off` przywraca tryb ręczny.
 
-W menu Drużyna przełącznik **Wspólny cel ataku** steruje teraz poprawnie rozkazami Wieży (domyślnie włączony) i nie zmienia opcji wybranego klasycznego expowiska. Identyczny efekt podczas działania Wieży ma `/exp druzyna on|off`. Po zatrzymaniu Wieży komenda znów steruje klasycznym EXP.
+W menu Drużyna i Taktyka przełącznik **Wspólny cel ataku** steruje jednym globalnym ustawieniem — również w Wieży, w klasycznym EXP i w ręcznej walce. Komenda `/exp druzyna on|off` zmienia to samo ustawienie.
 
 Punkty za pojedyncze pokonane istoty (komunikat o bladej iskrze) są doliczane do nagrody za ukończenie piętra, z osobnym rozbiciem w raportach. Punkty Kręgów przyznane przez serwer są zapisywane (poziom, zdobyte, łącznie) i pokazywane na zakończenie piętra. Komendy: `/exp wieza punkty`, `/exp wieza historia`; informacja o rozjarzeniu mozaiki jest osobnym statusem gotowości, z opcjonalnym automatycznym awansem. `/exp wieza sesja` pokazuje wyniki pięter i sumę przyznanych punktów w bieżącej sesji.\n\nSterowanie: `/exp wieza status`, `/exp wieza pauza`, `/exp wieza wznow`, `/exp wieza stop`. Lista zbieranych przedmiotów: `/exp wieza lup lista`, `/exp wieza lup dodaj szkatulki`, `/exp wieza lup usun kamienie`. Oficjalne `/zbieranie` musi być wyłączone. Zobacz [instrukcję i ograniczenia Wieży](docs/TOWER.md).
 
@@ -155,9 +157,9 @@ Przebudowany wykonawca:
 - odrzuca wyłączonych Supportów jako automatycznie wybierany punkt odniesienia dla tanka;
 - oddaje kanał postaci po ręcznym manewrze; ręczny rozkaz pachołka wstrzymuje odpowiednie działanie na 15 s, bez wyłączania jego automatyki;
 - rozkazy graczom uzależnia od prowadzenia; rozkazy zbiorowe są domyślnie wyłączone;
-- nie uruchamia AUTO po rozłączeniu, przeładowaniu ani imporcie ustawień.
+- po rozłączeniu wyłącza funkcje taktyki; jawnie włączone ustawienia globalne są zachowywane przy przeładowaniu w trakcie sesji.
 
-Pachołki z zadaniem Automatycznie wyrównują swój cel do aktualnego wrogiego celu postaci, jeżeli już walczą z innym przeciwnikiem. Ochrona i osłony mają wyższy priorytet. Ręczny rozkaz ataku chwilowo wstrzymuje zmianę celu danego pachołka, ale pozostawia możliwość osłony; ręczna osłona nie blokuje wsparcia celu. Gdy adresata nie da się ustalić, przerwa obejmuje oba pachołki. Rozkazy dotyczące ekwipunku lub stanu nie wyłączają automatyki. Wspólny atak całej drużyny wymaga prowadzenia oraz włączenia „Rozkazy graczom” i „Rozkazy zbiorowe”; obejmuje tylko już walczących, gotowych uczestników.
+Pachołki z zadaniem Automatycznie wyrównują swój cel do aktualnego wrogiego celu postaci, jeżeli już walczą z innym przeciwnikiem. Ochrona i osłony mają wyższy priorytet. Ręczny rozkaz ataku chwilowo wstrzymuje zmianę celu danego pachołka, ale pozostawia możliwość osłony; ręczna osłona nie blokuje wsparcia celu. Gdy adresata nie da się ustalić, przerwa obejmuje oba pachołki. Rozkazy dotyczące ekwipunku lub stanu nie wyłączają automatyki. Wspólny atak całej drużyny wymaga prowadzenia i globalnego przełącznika „Wspólny cel ataku”; nie wymaga ochrony ani wspólnej zasłony i obejmuje także bezczynnych członków drużyny.
 
 „Wycofanie w szyku” to manewr w bieżącej lokacji, a „powrót do schronienia” to osobna operacja ruchu XP. Rola nie jest pomiarem pancerza ani obrażeń. Zasady nadal opierają się na procentach HP, liczbie napastników i zadeklarowanej polityce; szczegóły i ograniczenia opisuje [projekt reworku](docs/REWORK.md).
 

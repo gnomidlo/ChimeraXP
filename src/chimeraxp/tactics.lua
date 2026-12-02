@@ -1,19 +1,24 @@
 -- One in-flight maneuver. Every plan is re-evaluated against current GMCP.
 local T={}
-function T.new(ctx,M,integration,patrol,changed)
+function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     local gmcp=ctx:use("gmcp")
     local api={};for k,v in pairs(gmcp) do api[k]=v end
     api.char=api.char or function() return {} end
     local persisted=ctx:saved("tactics",nil)
     local imported=persisted or integration.migrate_tactics()
     local config=M.defaults(imported or {})
+    -- One-time migration: existing explicit global value wins; otherwise
+    -- preserve an opt-in from the selected profile, saved Tower or old team flags.
+    if legacy_focus~=nil and config.party_attack==nil then
+        config.party_attack=legacy_focus==true or (config.team_orders and config.team_broadcast)
+    end
     if not config.self_profile then
         config.self_profile=M.profile_defaults({role=config.role})
     end
     config.confirmed_minions=type(persisted)=="table" and type(persisted.confirmed_minions)=="table" and persisted.confirmed_minions or {}
     -- Collective commands need live server verification before opt-in.
     if not persisted then config.team_broadcast=false end
-    local S={on=false,phase="WYŁĄCZONA",detail="Automatyka po uruchomieniu jest wyłączona.",
+    local S={on=config.protection,phase="WYŁĄCZONA",detail="Brak aktywnych funkcji taktyki.",
         enabled={true,true,true,true},received={},blocked={0,0,0,0},support={0,0,0,0},
         retreat_until=0,last={},transfers={},pending=nil,barrier=0,destroyed=false,sending=false,
         actor_ready_at={},health={},threat=nil,
@@ -230,23 +235,39 @@ function T.new(ctx,M,integration,patrol,changed)
         end
         return false
     end
-    function E.stop(reason)
-        S.on=false;S.pending=nil;S.received={};doctrine_reset();S.join_until=0
-        S.barrier=math.max(S.barrier,now()+3)
-        phase("WYŁĄCZONA",reason or "Zatrzymano taktykę.")
+    local function active()
+        return S.on or config.party_attack==true or config.join_combat or config.doctrines
     end
-    function E.toggle(value)
-        if S.destroyed then return false end
-        if value==false or (value==nil and S.on) then E.stop();return true end
-        local reason=integration.check(nil)
-        if reason then phase("BLOKADA",reason);return false,reason end
-        S.on=true;S.pending=nil;S.barrier=now()+5;doctrine_reset();S.join_until=0
-        -- The current, room-validated GMCP snapshot is sufficient to start.
-        -- Waiting for three *new* packets can stall protection indefinitely.
+    local function activate()
         local current=snapshot()
         S.received=current and {entities=now(),group=now(),combat=now()} or {}
         collect_health()
-        phase("SYNCHRONIZACJA",current and "Oceniam zagrozenia druzyny." or "Czekam na aktualne dane GMCP.")
+        phase("SYNCHRONIZACJA",current and "Oceniam stan drużyny." or "Czekam na aktualne dane GMCP.")
+    end
+    function E.stop(reason)
+        S.on=false;config.protection=false;config.party_attack=false
+        config.join_combat=false;config.doctrines=false
+        S.pending=nil;S.received={};doctrine_reset();S.join_until=0
+        S.barrier=math.max(S.barrier,now()+3)
+        save()
+        phase("WYŁĄCZONA",reason or "Zatrzymano wszystkie funkcje taktyki.")
+    end
+    function E.toggle(value)
+        if S.destroyed then return false end
+        local enable=value==true or (value==nil and not S.on)
+        if enable then
+            local reason=integration.check(nil)
+            if reason then phase("BLOKADA",reason);return false,reason end
+        end
+        local was=active()
+        S.on=enable;config.protection=enable
+        if not enable and S.pending and S.pending.kind~="support" and S.pending.kind~="team_attack" then S.pending=nil end
+        if enable then
+            S.barrier=now()+5
+            if not was then activate() end
+        end
+        save()
+        if not active() then phase("WYŁĄCZONA","Brak aktywnych funkcji taktyki.") else notify() end
         return true
     end
     function E.rows()
@@ -308,10 +329,17 @@ function T.new(ctx,M,integration,patrol,changed)
     function E.option(key,value)
         if S.destroyed then return false end
         if key=="team_orders" or key=="team_broadcast" or key=="retreat" or key=="mass"
-            or key=="doctrines" or key=="join_combat" then
+            or key=="doctrines" or key=="join_combat" or key=="party_attack" then
+            local was=active()
             config[key]=value==true
             if key=="doctrines" then doctrine_reset() end
-            save();notify();return true
+            if key=="join_combat" then S.join_until=0 end
+            if key=="party_attack" and not config.party_attack and S.pending
+                and (S.pending.kind=="support" or S.pending.kind=="team_attack") then S.pending=nil end
+            if not was and active() then activate() end
+            save()
+            if not active() then phase("WYŁĄCZONA","Brak aktywnych funkcji taktyki.") else notify() end
+            return true
         end
         return false
     end
@@ -330,17 +358,17 @@ function T.new(ctx,M,integration,patrol,changed)
         return {on=S.on,phase=S.phase,detail=S.detail,pending=S.pending and S.pending.kind,
             threat=S.threat,ambiguous=S.ambiguous,team_orders=config.team_orders,
             team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass,
-            doctrines=config.doctrines,join_combat=config.join_combat,
+            doctrines=config.doctrines,join_combat=config.join_combat,party_attack=config.party_attack==true,
             doctrine=S.doctrine and doctrine_names[S.doctrine] or nil,
             doctrine_detail=S.doctrine_failed and "Brak potwierdzenia; przełącz Doktryny ponownie."
                 or S.doctrine_wait and "Oczekuję na potwierdzenie" or nil}
     end
     local function invalid_room()
         S.received={};S.pending=nil;S.health={};S.threat=nil
-        if S.on then phase("SYNCHRONIZACJA","Nowa lokacja: czekam na aktualne dane.") end
+        if active() then phase("SYNCHRONIZACJA","Nowa lokacja: czekam na aktualne dane.") end
     end
     local function evaluate()
-        if S.destroyed or not S.on then return end
+        if S.destroyed or not active() then return end
         local reason=integration.check(nil)
         if reason then phase("BLOKADA",reason);return end
         local xp=patrol.status()
@@ -400,17 +428,17 @@ function T.new(ctx,M,integration,patrol,changed)
                 if not confirmed or confirmed.id~=pet.id or not current or current.name~=confirmed.name then blocked[i+1]=true end
             end
         end
-        -- AutoExp already issues the initial party attack order when enabled.
-        -- Keep automatic covers, but never duplicate its target alignment.
-        local suppress_attack = xp.started and patrol.party_attack_enabled
-            and patrol.party_attack_enabled()
+        -- During an expedition its existing immediate attack executor reads
+        -- the very same global switches. Never issue a parallel focus order.
+        local suppress_attack = xp.started or (not S.on and config.party_attack~=true)
+            or (not S.on and S.threat and S.threat.level=="critical")
         if xp.defensive_only then
             for ch=2,4 do
                 if type(blocked[ch])=="table" then blocked[ch].support=true end
             end
             suppress_attack=true
         end
-        local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack)
+        local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack,S.on)
         -- Life-saving formation actions take precedence. Doctrine selection is
         -- independent of formation cooldown and also runs during recovery.
         local routine=not d or d.kind=="support" or d.kind=="team_attack"
@@ -441,8 +469,9 @@ function T.new(ctx,M,integration,patrol,changed)
             if #missing>0 then
                 table.sort(missing)
                 local wait=math.ceil(math.max(0,S.blocked[4]-t,S.support[4]-t))
-                local why=not config.team_orders and "włącz Rozkazy graczom"
-                    or not config.team_broadcast and "włącz Rozkazy zbiorowe"
+                local why=config.party_attack==false and "włącz Wspólny cel ataku"
+                    or config.party_attack==nil and not config.team_orders and "włącz Rozkazy graczom"
+                    or config.party_attack==nil and not config.team_broadcast and "włącz Rozkazy zbiorowe"
                     or s.leader~=s.self_id and "nie prowadzisz drużyny"
                     or wait>0 and ("odnowienie/ręczna blokada: "..wait.." s")
                     or "sprawdź udział jednostek, rezerwę i blokady pachołków"
@@ -656,6 +685,8 @@ function T.new(ctx,M,integration,patrol,changed)
             phase("ODNOWIENIE","Jednostka nadal łapie równowagę; lokalny odstęp przedłużony.")
         else phase("BLOKADA","Nie rozpoznano jednoznacznie jednostki z komunikatu równowagi.") end
     end)
+    if legacy_focus~=nil then save() end
+    if active() then activate() end
     ctx:timer(0.5,schedule,true)
     ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil end)
     detect()

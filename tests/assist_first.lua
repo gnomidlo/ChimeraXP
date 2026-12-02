@@ -2,7 +2,7 @@ local new=dofile("tests/support_harness.lua")
 local P=dofile("plugins/chimera_autoexp/init.lua")
 local Safety=dofile("src/chimeraxp/safety.lua")
 local function fixture()
-    local h=new()
+    local h=new();h.saved.tactics={join_combat=true}
     h.p.vitals={hp=100,fatigue=0}
     h.saved.profiles={test={name="Test",route={"rooma"},targets={"Goblin"},avoid={},safeRoom="safe",rules={maxEnemies=8,retreatHP=35}}}
     h.saved.selected="test"
@@ -40,7 +40,7 @@ end
 -- Reproduction of the reported GMCP snapshot. Profile intentionally contains
 -- only ettins: the goblinka is already attacking an ally, not a new target.
 local function marsh()
-    local h=new()
+    local h=new();h.saved.tactics={join_combat=true}
     local room="a72a154af8909144"
     local me,uz,za,gob="ebd955e645286cc27-1","ebd955e645286cc27-2","ebd955e645286cc27-3","ebd955e645286cc27-258"
     h.p.char={id=me,name="Xochitl"}

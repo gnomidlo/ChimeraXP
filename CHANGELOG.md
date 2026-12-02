@@ -1,3 +1,9 @@
+## 0.7.0-beta.48 — Globalna taktyka
+
+- Ochrona, wspólny cel, dołączanie do walki i doktryny to niezależne, zapamiętywane ustawienia taktyki. Działają bez profilu expowiska i w ręcznej walce, z dotychczasowymi zabezpieczeniami. Ochrona innych graczy i wspólna zasłona nie są wymagane do wspólnego celu.
+- AutoExp i Wieża korzystają z tych samych globalnych przełączników, bez równoległego wydawania rozkazów przez Taktykę. /exp druzyna on/off zmienia globalny cel; /exp stop zatrzymuje chodzik, /exp taktyka off wyłącza wszystkie funkcje taktyki.
+- Migracja: zachowujemy istniejący globalny wybór, w przeciwnym razie włączamy wspólny cel, jeśli był włączony w wybranym profilu, zapisanej Wieży lub obu starych opcjach rozkazów. Dołączanie pozostaje opt-in. Rozłączenie i STOP wszystkich wyłączają taktykę dla bezpieczeństwa.
+
 ## 0.7.0-beta.47 — Szybkie łupy i ciągły patrol
 
 - Klasyczny AutoEXP po potwierdzonym policzeniu ciał wysyła wszystkie polecenia zbierania oraz odkładania zniszczonego sprzętu w jednej serii, bez osobnego timera na każdą komendę. Zachowuje kolejność i pojedyncze okno synchronizacji obciążenia (domyślnie 0,7 s). Nie kolejkuje ruchu w tej serii.

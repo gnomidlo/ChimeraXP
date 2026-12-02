@@ -4,7 +4,7 @@ local new=dofile("tests/support_harness.lua")
 local P=dofile("plugins/chimera_autoexp/init.lua")
 
 local function setup(economy_enabled, loot)
-    local h=new()
+    local h=new();h.saved.tactics={join_combat=true}
     h.p.vitals={hp=100,fatigue=0,encumbrance=0}
     for _,m in ipairs(h.p.group.members) do m.hp=m.maxhp end
     for _,e in ipairs(h.p.entities.entities) do e.hp=e.maxhp end
