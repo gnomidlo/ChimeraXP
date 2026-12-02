@@ -1,3 +1,10 @@
+## 0.7.0-beta.50 — Wieża: uciekające istoty i ponowna eksploracja
+
+- Komunikat o ucieczce istoty w panice wskazuje pokój do ponownego sprawdzenia. Kierunek musi odpowiadać rzeczywistemu wyjściu GMCP; atak wybieramy z aktualnych danych po dotarciu. Walka i alarm HP mają pierwszeństwo. Maksymalnie osiem priorytetowych pościgów na piętro.
+- Martwa mozaika po zamknięciu eksploracji uruchamia maksymalnie dwa ponowne obchody z ponowną oceną wcześniej odwiedzonych pomieszczeń. W trakcie obchodu nie traktujemy poprzedniego komunikatu o spełnionym limicie jako dowodu ukończenia piętra. Dalszy brak aktywacji wymaga interwencji; nie wchodzimy na niepotwierdzoną mozaikę.
+- Wyrzucenie z Kręgów kończy sesję, także gdy była wstrzymana. Bez automatycznego ponownego wejścia.
+- Regresje: ucieczka do oczyszczonego pokoju z komunikatem lub bez niego, ograniczenie liczby obiegów i anulowanie po wygaśnięciu.
+
 ## 0.7.0-beta.49 — Widoczność etykiet HUD
 
 - Przy ponownym użyciu etykiet menu odtwarzamy kolejność warstw: tło panelu i karty pozostają pod tekstem, ikonami i przełącznikami. Naprawia zasłoniętą nazwę „Ochrona innych graczy” po przejściu z Drużyny do Taktyki. Bez zmian w logice taktycznej.

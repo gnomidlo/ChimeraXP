@@ -9,6 +9,7 @@ local DIRECTIONS={
 local COLORS={ start={96,165,250}, ["return"]={147,197,253},
     inactive={253,186,116}, active={134,239,172} }
 local ENV={start=61001,["return"]=61001,inactive=61002,active=61003}
+local MAX_RESCANS,MAX_PURSUITS=2,8
 local DEFAULT_LOOT={"zlote monety","mithrylowe monety","kamienie","szkatulki"}
 local function trim(s) return tostring(s or ""):gsub("^%s+",""):gsub("%s+$","") end
 local function tower_info(r)
@@ -590,8 +591,26 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
                     message("Mozaika aktywna; "..score_text(r.score)..
                         ". Przejdz recznie: stan na mozaice.")
                 end
+            elseif kind=="inactive" and r.exit==current().id then
+                -- NPCs may flee into rooms already checked earlier in the
+                -- same instance. An inactive exit invalidates our assumption
+                -- that exploration is complete, not the server's condition.
+                r.exit_ready=false
+                if (r.rescans or 0)>=MAX_RESCANS then
+                    pause("Mozaika nadal nieaktywna po "..MAX_RESCANS.." ponownych obiegach. Sprawdz pozostale istoty/przejscia.")
+                    return
+                end
+                r.rescans=(r.rescans or 0)+1
+                r.searching=true;r.guardian_force=true
+                for id,room in pairs(r.rooms) do
+                    if id~=current().id then room.cleared=false end
+                    room.deferred=nil;room.transit=nil
+                end
+                r.phase="READY"
+                message("Mozaika nieaktywna: ponowny obieg "..r.rescans.."/"..MAX_RESCANS.." - szukam pozostalych lub uciekajacych istot.",true)
+                queue(0)
             else
-                pause("Mozaika nie jest aktywna mimo zamknietej eksploracji. Sprawdz przejscia.")
+                pause("Nie potwierdzono mozaiki wyjsciowej. Sprawdz przejscia.")
             end
             return
         end
@@ -770,8 +789,9 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
         if not node.scanned and not in_combat then start_mosaic(false);return end
         local hostile=false
         for _,e in ipairs(enemies_list) do if e.relation=="hostile" then hostile=true end end
-        local quota_met=a.remaining==0 or a.server_clear or a.exit_ready
-        local defer_guardian=r.id==a.exit and not quota_met and not a.guardian_force
+        local pursuing=a.flee and a.flee.target==r.id
+        local quota_met=not a.searching and not pursuing and (a.remaining==0 or a.server_clear or a.exit_ready)
+        local defer_guardian=r.id==a.exit and not pursuing and not quota_met and not a.guardian_force
             and not in_combat and not hostile and #enemies_list>0
         local exit_priority=quota_met and not in_combat and not hostile
             and not a.pending_attack and (r.id~=a.exit or a.exit_ready)
@@ -828,6 +848,22 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
         end
         if r.id==a.safe and hp<config.returnHP then
             a.phase="RECOVERY";queue(3);return
+        end
+        -- The text hint never identifies an attack target. Move only along
+        -- a confirmed exit/visited path, then use fresh GMCP to choose NPCs.
+        local flee=a.flee
+        if flee then
+            if a.exit_ready or a.server_clear or r.id==flee.target then
+                a.flee=nil
+            elseif a.rooms[flee.target] and path(a.rooms,r.id,flee.target) then
+                walk_to(flee.target,"pursuit");return
+            elseif r.id==flee.origin and r.exits and r.exits[flee.dir]==flee.target then
+                send_step(flee.dir,flee.target,"pursuit");return
+            elseif a.rooms[flee.origin] and path(a.rooms,r.id,flee.origin) then
+                walk_to(flee.origin,"pursuit");return
+            else
+                a.flee=nil -- ordinary frontier / bounded rescan remains available
+            end
         end
         local function verify_or_recover()
             if config.autoAscent and hp<config.returnHP then
@@ -897,6 +933,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
             safe=a.safe,reason=a.reason,done=a.done or false,
             score=a.score,server_clear=a.server_clear or false,
             exit_ready=a.exit_ready or false,remaining=a.remaining,autoAscent=config.autoAscent,
+            rescans=a.rescans or 0,searching=a.searching or false,
             session_points=select(2,session_totals())}
     end
     local function print_status()
@@ -913,6 +950,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
             {"Limit przeciwnikow",tostring(config.limit)},
             {"Lupy",table.concat(config.loot,", ")},
             {"Istoty do pokonania",s.remaining~=nil and tostring(s.remaining) or "brak komunikatu"},
+            {"Ponowne obiegi",tostring(s.rescans or 0).."/"..MAX_RESCANS},
             {"Automatyczny awans",config.autoAscent and "WL." or "WYL."},
             {"Punkty w sesji","+"..select(2,session_totals())}
         })
@@ -1170,9 +1208,12 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
             end
         end
         local a=run
-        if not a or not a.started or a.paused then return end
-        if a.transition then return end
+        if not a then return end
         local r=current()
+        -- Even a paused/completed run must not remain active after ejection.
+        if r and not tower_info(r) then stop("Opuszczono Kregi Shoona.");return end
+        if not a.started or a.paused then return end
+        if a.transition then return end
         if not r or not this_floor(r) then
             pause("Opuszczono pietro lub zmienilo sie losowanie.");return
         end
@@ -1323,6 +1364,7 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
             node.mosaic="active";node.scanned=true;node.deferred=nil
             paint(r.id,"active")
         end
+        run.searching=false;run.flee=nil
         if not run.exit_ready then
             run.exit_ready=true
             message("Serwer odblokowal mozaike. Kieruje sie do komnaty straznika.")
@@ -1331,6 +1373,29 @@ function T.new(ctx,patrol_status,integration,changed,Loot,assist_target,tactical
     end
     ctx:trigger([[^Gdzies w komnacie straznika rozjarza sie mozaika przejscia\.$]],function() unlocked(false) end)
     ctx:trigger([[^Krag mozaiki w posadzce rozjarza sie jasnym blaskiem\.$]],function() unlocked(true) end)
+    ctx:trigger([[^.+ w panice wybiega na ([a-z-]+)\.$]],function()
+        local a,r=run,current()
+        if not a or not a.started or a.paused or a.retreat or a.transition
+            or not this_floor(r) or a.last_combat~=r.id
+            or a.exit_ready or a.server_clear then return end
+        local m=rawget(_G,"matches")
+        local dir=type(m)=="table" and m[2]
+        local target=dir and DIRECTIONS[dir] and r.exits and r.exits[dir]
+        if type(target)~="string" or target=="" or target==r.id then return end
+        local node=a.rooms[target]
+        if node then node.cleared=false;node.deferred=nil;node.transit=nil end
+        -- Do not chase an indefinitely fleeing creature around the floor.
+        -- The full rescan remains the fallback when the limit is reached.
+        if (a.pursuits or 0)<MAX_PURSUITS then
+            a.pursuits=(a.pursuits or 0)+1
+            a.flee={origin=r.id,dir=dir,target=target}
+            message("Istota uciekla na "..dir.."; sprawdze ten pokoj po walce.")
+        end
+        queue(0)
+    end)
+    ctx:trigger([[^Mozaiki wygasaja, bo od dawna nic sie tu nie dzieje, i Kregi wypluwaja cie do lazni\.]],function()
+        if run or start_pending then stop("Kregi wygasly z bezczynnosci; koniec wyprawy.") end
+    end)
     ctx:trigger([[^Nie zauwazasz niczego takiego\.$]],function() mosaic_answer("none") end)
     ctx:trigger([[^Mozaika tli sie zimnym blaskiem\.]],function() mosaic_answer("return") end)
     ctx:trigger([[^Krag mozaiki jest martwy\.]],function() mosaic_answer("inactive") end)
