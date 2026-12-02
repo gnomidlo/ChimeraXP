@@ -30,6 +30,16 @@ local function scenario(opts)
             rooms.C.exits={wschod=rooms.B.id}
         end
     end
+    if opts.flee then
+        -- A side room E is cleared before D. D has an exit to E, but
+        -- reaching the exit mosaic C through B need not revisit E.
+        -- In the old fixture the fugitive ran to B, which is on the
+        -- normal route anyway, so even a silent escape could avoid rescan.
+        rooms.E={id="aaaa000000000005",name="Boczna komnata",exits={polnoc=rooms.B.id,wschod=rooms.D.id}}
+        rooms.B.exits={polnoc=rooms.A.id,poludnie=rooms.E.id,wschod=rooms.D.id,zachod=rooms.C.id}
+        rooms.D.exits={polnoc=rooms.B.id,zachod=rooms.E.id}
+        rooms.C.exits={wschod=rooms.B.id}
+    end
     local ids,lookup={},{}
     local level,area=2,"8e8d3415f86872c6"
     local function index_rooms()
@@ -209,14 +219,14 @@ local function scenario(opts)
             -- Kill is not immediate: send the combat completion on next tick.
             ctx:timer(0.5,function()
                 if opts.flee and position=="D" and not fled then
-                    fled=true;enemy_location="B"
+                    fled=true;enemy_location="E"
                     entities={room=r().id,entities={}}
                     combat={room=r().id,relations={}}
                     emit("chimera.room.entities",entities)
                     emit("chimera.combat.state",combat)
                     if opts.flee=="text" then
                         local original=rawget(_G,"matches")
-                        _G.matches={"Morska zgarbiona wiedzma w panice wybiega na polnoc.","polnoc"}
+                        _G.matches={"Morska zgarbiona wiedzma w panice wybiega na zachod.","zachod"}
                         text_line("w panice wybiega na")
                         _G.matches=original
                     end
@@ -576,7 +586,7 @@ assert(not contains(inactive.sent(),"stan na mozaice"))
 assert(inactive.tower.status().rescans==2,"Bounded number of rescans")
 print("Inactive mosaic rescans twice, then stops without ascending: PASS")
 
--- The enemy flees into B, a previously cleared junction. The floor is not
+-- The enemy flees into E, a previously cleared side room. The floor is not
 -- complete until the same NPC is actually killed and the mosaic activates.
 for _,mode in ipairs({"text","silent"}) do
     local h=scenario({flee=mode})
@@ -586,7 +596,15 @@ for _,mode in ipairs({"text","silent"}) do
     assert(st.phase=="COMPLETE",mode..": "..st.phase.." "..tostring(st.reason))
     assert(count(h.sent(),"zabij enemy:91")==2 and not h.alive(),"Fleeing NPC is found again")
     assert(h.position()=="C" and not contains(h.sent(),"stan na mozaice"))
-    assert(st.rescans==(mode=="text" and 0 or 1),"Direction hint avoids full fallback rescan")
+    assert(count(h.visits,"E")>=2,"The previously cleared side room must be revisited")
+    assert(st.rescans==(mode=="text" and 0 or 1),
+        mode..": expected "..(mode=="text" and 0 or 1).." rescans, got "..tostring(st.rescans)
+        .."; visits="..table.concat(h.visits,",").." ; commands="..table.concat(h.sent()," | "))
+    if mode=="text" then
+        assert(contains(h.logs.info,"Istota uciekla na zachod"),"direction hint was received")
+    else
+        assert(contains(h.logs.warn,"ponowny obieg 1/2"),"silent escape requires fallback search")
+    end
     h.text_line("Mozaiki wygasaja, bo od dawna nic sie tu nie dzieje")
     assert(not h.tower.status().started and h.tower.status().phase=="OFF")
     local before=#h.sent()
