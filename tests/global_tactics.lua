@@ -57,9 +57,11 @@ do
     h.api.request("wybierz","b")
     assert(h.api.tactics.status().party_attack,"selecting a different terrain does not alter global state")
     h.api.tactics.option("party_attack",false)
+    local saved=h.saved
     h.dispose()
-    h.api=P.setup(h.ctx)
-    assert(not h.api.tactics.status().party_attack,"explicit global OFF wins on reload")
-    h.dispose()
+    local reload=new();reload.saved=saved
+    reload.api=P.setup(reload.ctx)
+    assert(not reload.api.tactics.status().party_attack,"explicit global OFF wins on reload")
+    reload.dispose()
 end
 print("PASS global independent tactics, manual Tower, persistence and stop semantics")
