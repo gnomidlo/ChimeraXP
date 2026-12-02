@@ -62,6 +62,10 @@ function M.defaults(raw)
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
         retreat=raw.retreat==true,minions={},profiles={},
         self_profile=type(raw.self_profile)=="table" and profile(raw.self_profile,migrating) or nil}
+    -- Nil is accepted only for callers of the legacy pure planner. The
+    -- installed controller always migrates this to an explicit global flag.
+    if raw.party_attack~=nil then c.party_attack=raw.party_attack==true end
+    c.protection=raw.protection==true
     if c.mass_min>c.mass_max then c.mass_max=c.mass_min end
     for i=1,2 do
         local p=type(raw.minions)=="table" and raw.minions[i] or {}
@@ -352,7 +356,7 @@ function M.explain_cover(s,c,enabled,blocked,protected)
     return table.concat(lines,"; ")
 end
 
-function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
+function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
     enabled,blocked=enabled or {},blocked or {}
     local me=s.self_id
     local out={}
@@ -511,7 +515,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
 
     -- Attack alignment is deliberately lower priority than any rescue.
     -- "wesprzyj" and team attack orders do not consume maneuver cooldowns.
-    if not focus then
+    if not focus and c.party_attack~=false and not suppress_team_attack then
         local target=s.targets[me]
         local valid_target=target and s.enemies[target]
             and s.enemies[target].relation=="hostile"
@@ -529,7 +533,8 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
                 end
             end
         end
-        if valid_target and c.team_orders and c.team_broadcast
+        if valid_target and (c.party_attack==true or
+            (c.party_attack==nil and c.team_orders and c.team_broadcast))
             and s.group_complete and s.leader==me and enabled[4]
             and not blocked_for(blocked,4,"support") and not suppress_team_attack then
             local mismatch=false
@@ -548,6 +553,11 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack)
         end
     end
 
+    if protection==false then
+        for i=#out,1,-1 do
+            if out[i].kind~="support" and out[i].kind~="team_attack" then table.remove(out,i) end
+        end
+    end
     table.sort(out,function(a,b)
         if a.priority~=b.priority then return a.priority>b.priority end
         if (a.safety_gain or 0)~=(b.safety_gain or 0) then

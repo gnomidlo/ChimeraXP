@@ -1,3 +1,5 @@
+> **Globalna taktyka (beta.48):** Ochrona, Wspólny cel ataku, Dołączanie do walki i Doktryny działają niezależnie od siebie i od profilu wyprawy. `/exp druzyna on|off` zmienia globalny cel. `/exp taktyka off` wyłącza wszystkie funkcje taktyki; `/exp stop` zatrzymuje wyprawę. Rozłączenie wyłącza automatyczne działania.
+
 # ChimeraXP — wyprawy, role drużyny i auto-zarobek
 
 **0.7.0-beta.42** dla Mudleta i oficjalnej Chimery **5.x**. Wspólny, zwięzły górny HUD łączy patrol ChimeraXP z przebudowaną taktyką wywodzącą się z Tacticus NG beta.15. Wizualnie uzupełnia ChimeraVIP; nie wymaga ChimeraVIP do działania.

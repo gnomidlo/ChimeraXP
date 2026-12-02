@@ -88,7 +88,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.47",
+    version = "0.7.0-beta.48",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -438,7 +438,8 @@ return {
         -- 'zabij'. Align everyone on the ACTUAL target when the leader's
         -- priority change did not land. Never use this to command non-leaders.
         function safety.order_party_target(p, id, force)
-            if not (p.partyAttack and started and not paused and not dry) or
+            if not ((hooks.party_attack_enabled and hooks.party_attack_enabled() or
+                (not hooks.party_attack_enabled and p.partyAttack)) and started and not paused and not dry) or
                 safety.blind or safety.dark or not valid_id(id) or not ready_entities() then return end
             local packet=gmcp_api.entities()
             local enemy
@@ -1570,7 +1571,8 @@ return {
                         safety.priority_hold=nil
                     end
                 end
-                if not current_target and os.time()>=(safety.manual_join_until or 0) then
+                if not current_target and (not hooks.join_enabled or hooks.join_enabled())
+                    and os.time()>=(safety.manual_join_until or 0) then
                     local ally_target=assist_target(p)
                     if ally_target then
                         if dry then return end
@@ -2256,7 +2258,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.47 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.48 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2383,7 +2385,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.47"},
+                {"Wersja", "0.7.0-beta.48"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3221,6 +3223,7 @@ return {
             status=status,
             issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
+                if hooks.party_attack_enabled then return hooks.party_attack_enabled() end
                 local p=profile()
                 return p and p.partyAttack==true or false
             end,

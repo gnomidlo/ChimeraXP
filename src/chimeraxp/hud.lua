@@ -171,11 +171,9 @@ function H.new(ctx,patrol,tactics,stop)
             title="Drużyna"
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
                 "Zasłania zagrożonych członków drużyny",ICON.shield)
-            if p then
-                toggle("Wspólny cel ataku",p.partyAttack,
-                    function() request("druzyna",p.partyAttack and "off" or "on") end,
-                    "Dowódca wydaje rozkaz ataku podczas expienia",ICON.attack)
-            else add(ICON.attack.." Wspólny cel: wybierz expowisko",nil,P.muted,"hint") end
+            toggle("Wspólny cel ataku",ts.party_attack,
+                function() tactics.option("party_attack",not ts.party_attack) end,
+                "Globalny cel drużyny, także bez expienia",ICON.attack)
             add("CZŁONKOWIE DRUŻYNY",nil,P.lavender,"section")
             for _,r in ipairs(rows) do
                 local id=r.id
@@ -239,6 +237,8 @@ function H.new(ctx,patrol,tactics,stop)
             title="Taktyka drużyny"
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
                 nil,ICON.shield)
+            toggle("Wspólny cel ataku",ts.party_attack,function() tactics.option("party_attack",not ts.party_attack) end,
+                nil,ICON.attack)
             for _,entry in ipairs({{"team_orders","Ochrona innych graczy"},
                 {"team_broadcast","Wspólna zasłona drużyny"},
                 {"retreat","Wycofanie za sojusznika"},
@@ -254,7 +254,7 @@ function H.new(ctx,patrol,tactics,stop)
                 ts.doctrines and ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP",ICON.star)
             toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
                 nil,ICON.attack)
-            note="Stan: "..ts.phase.." · Wymagana aktywna ochrona."
+            note="Stan: "..ts.phase.." · Ustawienia globalne."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -502,7 +502,7 @@ function H.new(ctx,patrol,tactics,stop)
             local function item_height(item)
                 if item.kind=="section" then return 25 end
                 if item.kind=="toggle" then
-                    return compact_tactics and not item.description and 30 or 43
+                    return compact_tactics and (item.description and 37 or 25) or 43
                 end
                 if item.kind=="member" then return 40 end
                 if item.kind=="slider" then return 76 end

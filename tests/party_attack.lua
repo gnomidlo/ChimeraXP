@@ -1,4 +1,4 @@
--- Party attack is opt-in, per-profile, and follows each actual AutoExp kill command.
+-- Party attack is global, opt-in, and follows each actual AutoExp kill command.
 local new=dofile('tests/support_harness.lua')
 local P=dofile('plugins/chimera_autoexp/init.lua')
 local function fixture(enabled)
@@ -38,7 +38,7 @@ end
 do
     local h=fixture(false)
     assert(h.api.request('druzyna','on')~=false)
-    assert(h.saved.profiles.test.partyAttack==true,'option persisted per profile')
+    assert(h.saved.tactics.party_attack==true and h.saved.profiles.test.partyAttack==false,'option persisted globally without editing the old profile')
     h.api.request('start');h.advance(.1)
     assert(h.sent[2]=='rozkaz druzynie zaatakowac enemy1')
     h.dispose()
