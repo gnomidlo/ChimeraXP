@@ -60,7 +60,7 @@ Jeżeli pierwszy pachołek pełni automatycznie zadanie ochrony lidera, stan zag
 
 - Obserwuje każdą postać z GMCP, łącznie z procentowym HP i tempem jego spadania. Jeden potężny przeciwnik może wymagać ratunku szybciej niż trzech słabych.
 - Ratunek ma pierwszeństwo przed zwykłym wyrównaniem obciążenia, ale ratownik nie może przekroczyć limitu napastników, spaść poniżej własnego progu HP ani być sam w stanie krytycznym.
-- Przy osłonie własnej postaci pachołek otrzymuje `parozkaz ID zaslon`, z indywidualnym komunikatem gotowości do kolejnej zmiany szyku. Rozkazy dla innych graczy oraz opcjonalne `rozkaz druzynie zaslonic ciebie` pozostają dostępne. Odnowienie dotyczy wykonawcy, nie wydającego rozkaz; bez komunikatu gotowości obowiązuje awaryjny lokalny odstęp 15 s. Potwierdzenie przeniesienia przeciwnika w GMCP pozostaje zabezpieczeniem przed powieleniem manewru.
+- Gdy prowadzimy drużynę, preferujemy zwykłe rozkazy `rozkaz ID zaslonic ciebie`, `rozkaz ID zaslonic CEL` oraz `rozkaz ID zaatakowac WROG` ze względu na premie bojowe. Zbiorowe rozkazy zachowują dotychczasowe warunki bezpieczeństwa. Bez przywództwa pachołki otrzymują natywne `parozkaz`. Odnowienie szyku dotyczy wykonawcy; bez komunikatu gotowości obowiązuje awaryjny lokalny odstęp 15 s. Potwierdzanie przez GMCP pozostaje niezależne od cooldownu.
 - 15 sekund odnowienia manewru dotyczy wyłącznie wykonawcy, a nie dowódcy wydającego rozkaz. Wcześniejszy komunikat gotowości kończy cooldown. Komendy ataku nie nakładają cooldownu osłon.
 - Po lewej stronie informacji o expowisku i czasie górny HUD pokazuje aktualny zamiar Obrony, włącznie z alarmem i wyjaśnieniem, dlaczego osłona nie jest bezpieczna.
 

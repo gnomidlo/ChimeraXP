@@ -107,8 +107,8 @@ do
     -- The test deliberately supplies no GMCP confirmation. After the
     -- actor's real 15s formation cooldown it may retry the same order.
     assert(#h.sent>=1 and #h.sent<=2 and
-        h.sent[1]=="parozkaz petone zaslon" and
-        h.sent[#h.sent]=="parozkaz petone zaslon",
+        h.sent[1]=="rozkaz petone zaslonic ciebie" and
+        h.sent[#h.sent]=="rozkaz petone zaslonic ciebie",
         "explicitly bound helper may rescue and retry only after cooldown; sent="..table.concat(h.sent," | "))
     h.dispose()
 end

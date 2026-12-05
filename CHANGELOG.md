@@ -1,6 +1,6 @@
 ## 0.7.0-beta.51 — Indywidualna gotowość pachołków
 
-- Ochrona własnej postaci przez pachołka używa `parozkaz ID zaslon`, który raportuje gotowość wykonawcy, niezależnie od przywództwa. Rozkazy zbiorowe i rozkazy graczom pozostają dostępne.
+- Preferowane są zwykłe rozkazy indywidualne i zbiorowe dla premii bojowych osłony i ataku. Bez przywództwa pachołki zachowują natywne `parozkaz`. Potwierdzanie osłony bez wskazanego napastnika uwzględnia wszystkich napastników chronionej postaci.
 - Ręczne rozkazy po jednoznacznej nazwie lub ID i komunikaty gotowości dotyczą wyłącznie właściwego wykonawcy. Inny wykonawca nie odblokowuje oczekującego manewru.
 - Zachowano awaryjne 15 s bez informacji zwrotnej oraz potwierdzanie rzeczywistego przeniesienia w GMCP.
 

@@ -58,7 +58,7 @@ do
         {attacker="enemy2",defender="me"},
         {attacker="enemy3",defender="me"}}
     assert(h.api.toggle(true));h.fresh();h.advance(5.2)
-    assert(h.sent[1] and h.sent[1]:match("^parozkaz pet%a+ zaslon$"),
+    assert(h.sent[1] and h.sent[1]:match("^rozkaz pet%a+ zaslonic ciebie$"),
         "no stale 'protect' task may block a rescue of the wounded leader")
     local rows=h.api.rows()
     for _,r in ipairs(rows) do

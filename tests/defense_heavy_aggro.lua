@@ -1,6 +1,6 @@
 -- Screenshot regression: one wounded leader with eight attackers, two
 -- healthy retainers. A room transition does not guarantee a new Group.State
--- packet, and untargeted 'parozkaz ... zaslon' may transfer ANY mob.
+-- packet, and untargeted 'rozkaz ... zaslonic ciebie' may transfer ANY mob.
 local new=dofile("tests/support_harness.lua")
 local M=dofile("src/chimeraxp/tactics_model.lua")
 local T=dofile("src/chimeraxp/tactics.lua")
@@ -53,14 +53,14 @@ do
     local h=fixture()
     assert(h.api.toggle(true));h.fresh()
     h.advance(5.2)
-    assert(h.sent[1] and h.sent[1]:match("^parozkaz pet%a+ zaslon$"),
+    assert(h.sent[1] and h.sent[1]:match("^rozkaz pet%a+ zaslonic ciebie$"),
         "eight attackers must trigger an individual protection order")
     local s=assert(M.snapshot(h.gmcp))
     assert(#s.attackers.me==8)
     assert(h.api.status().threat and h.api.status().threat.level=="warning",
         "73% HP and eight enemies must be classified as threatened")
 
-    local first=h.sent[1]:match("^parozkaz (%S+)")
+    local first=h.sent[1]:match("^rozkaz (%S+)")
     local next_actor=first=="petone" and "pettwo" or "petone"
     local pending=M.plan(s,M.defaults(h.saved.tactics),{true,true,true,false})
     assert(pending and pending.confirmation_targets
@@ -82,7 +82,7 @@ do
     h.emit("chimera.group.state")
     h.emit("chimera.room.entities")
     h.advance(.6)
-    assert(h.sent[2]=="parozkaz "..next_actor.." zaslon",
+    assert(h.sent[2]=="rozkaz "..next_actor.." zaslonic ciebie",
         "second, still-ready helper must rescue immediately after first transfer")
     for _,row in ipairs(h.api.rows()) do
         if row.id==first then assert(row.cooldown>0,"first helper is cooling down") end
@@ -104,7 +104,7 @@ do
     h.emit("chimera.combat.state")
     -- Intentionally never emit chimera.group.state.
     h.advance(.2)
-    assert(h.sent[1] and h.sent[1]:match("^parozkaz pet%a+ zaslon$"),
+    assert(h.sent[1] and h.sent[1]:match("^rozkaz pet%a+ zaslonic ciebie$"),
         "unchanged Group.State must not keep Defense in SYNCHRONIZACJA")
     assert(h.api.status().phase~="SYNCHRONIZACJA")
     h.dispose()
@@ -118,7 +118,7 @@ do
     local d=M.plan(s,c,{true,true,true,true})
     assert(d and d.kind=="cover" and d.protected=="me",
         "do not issue a collective 8-enemy cover to max-load-2 warriors")
-    assert(M.command(d,s):match("^parozkaz pet%a+ zaslon$"))
+    assert(M.command(d,s):match("^rozkaz pet%a+ zaslonic ciebie$"))
     h.dispose()
 end
 print("PASS Defense massive aggro: 8 attackers, 73->50 HP, group GMCP gap, untargeted confirmation")
