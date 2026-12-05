@@ -1,3 +1,9 @@
+## 0.7.0-beta.51 — Indywidualna gotowość pachołków
+
+- Preferowane są zwykłe rozkazy indywidualne i zbiorowe dla premii bojowych osłony i ataku. Bez przywództwa pachołki zachowują natywne `parozkaz`. Potwierdzanie osłony bez wskazanego napastnika uwzględnia wszystkich napastników chronionej postaci.
+- Ręczne rozkazy po jednoznacznej nazwie lub ID i komunikaty gotowości dotyczą wyłącznie właściwego wykonawcy. Inny wykonawca nie odblokowuje oczekującego manewru.
+- Zachowano awaryjne 15 s bez informacji zwrotnej oraz potwierdzanie rzeczywistego przeniesienia w GMCP.
+
 ## 0.7.0-beta.50 — Wieża: uciekające istoty i ponowna eksploracja
 
 - Komunikat o ucieczce istoty w panice wskazuje pokój do ponownego sprawdzenia. Kierunek musi odpowiadać rzeczywistemu wyjściu GMCP; atak wybieramy z aktualnych danych po dotarciu. Walka i alarm HP mają pierwszeństwo. Maksymalnie osiem priorytetowych pościgów na piętro.

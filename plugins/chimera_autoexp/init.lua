@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.50",
+    version = "0.7.0-beta.51",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -2362,7 +2362,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.50 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.51 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2489,7 +2489,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.50"},
+                {"Wersja", "0.7.0-beta.51"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -5320,7 +5320,8 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
         local before=is_mass and enemies or {enemy}
         out[#out+1]={kind=kind,channel=ch,actor=id,protected=protected,
             enemy=enemy,before_targets=before,room=s.room,
-            confirmation_targets=ch>1 and protected==me and s.leader==me
+            -- Ordinary cover orders do not choose a specific enemy.
+            confirmation_targets=ch>1 and (s.leader==me or protected==me)
                 and enemies or nil,
             priority=score+(is_mass and 2 or 0),
             safety_gain=improvement,
@@ -5477,6 +5478,10 @@ function M.command(d,s)
             return "rozkaz druzynie zaslonic "..(d.protected==s.self_id and "ciebie" or d.protected)
         end
         if d.kind=="team_attack" and M.id(d.enemy) and s.enemies[d.enemy] then return "rozkaz druzynie zaatakowac "..d.enemy end
+        if d.kind=="support" and M.id(d.enemy) and s.enemies[d.enemy]
+            and s.members[d.actor] and s.members[d.actor].kind=="player" then
+            return "rozkaz "..d.actor.." zaatakowac "..d.enemy
+        end
         if d.kind=="cover" and M.id(d.protected) and s.members[d.protected] and M.id(d.enemy)
             and s.leader==s.self_id and s.members[d.actor] and s.members[d.actor].kind=="player" then
             if d.protected~=s.self_id then return "rozkaz "..d.actor.." zaslonic "..d.protected end
@@ -5490,11 +5495,19 @@ function M.command(d,s)
         if d.kind=="cover" and M.id(d.enemy) then return "zaslon "..d.protected.." przed "..d.enemy end
     else
         local prefix="parozkaz "..d.actor.." "
-        if d.kind=="support" and M.id(d.enemy) then return prefix.."wesprzyj" end
-        if d.kind=="cover" and M.id(d.enemy) and M.id(d.protected) then
-            if d.protected==s.self_id and s.leader==s.self_id then
-                return "rozkaz "..d.actor.." zaslonic ciebie"
+        -- Ordinary leadership orders grant combat buffs; native retainer
+        -- commands are a fallback when we are not leading the group.
+        if d.kind=="support" and M.id(d.enemy) then
+            if s.leader==s.self_id and s.enemies[d.enemy] then
+                return "rozkaz "..d.actor.." zaatakowac "..d.enemy
             end
+            return prefix.."wesprzyj"
+        end
+        if d.kind=="cover" and M.id(d.enemy) and M.id(d.protected) then
+            if s.leader==s.self_id and s.members[d.protected] then
+                return "rozkaz "..d.actor.." zaslonic "..(d.protected==s.self_id and "ciebie" or d.protected)
+            end
+            if d.protected==s.self_id then return prefix.."zaslon" end
             return prefix.."zaslon "..d.protected.." przed "..d.enemy
         end
     end
@@ -5547,11 +5560,23 @@ function M.manual(command,s,c)
             local m=s and s.minions[p.id]
             if m and recipient and (p.id:lower()==recipient or m.name:lower()==recipient) then found[#found+1]=i+1 end
         end
-        if #found==1 then channels[found[1]]=true
-        elseif verb=="parozkaz" or recipient=="druzynie" or not s then channels[2]=true;channels[3]=true
-        elseif not (recipient and s.members[recipient]) then channels[2]=true;channels[3]=true end
-        return {kind=kind,channels=channels,
-            actor=recipient and s and s.members[recipient] and recipient or nil,
+        local actor
+        if #found==1 then
+            channels[found[1]]=true
+            actor=c.minions[found[1]-1].id
+        elseif #found==0 and verb=="rozkaz" and recipient and recipient~="druzynie" and s then
+            -- A display name is not necessarily the entity ID. Only accept
+            -- an unambiguous exact match; never guess Polish declensions.
+            local candidates={}
+            for id,m in pairs(s.members) do
+                if id:lower()==recipient or m.name:lower()==recipient then
+                    candidates[#candidates+1]=id
+                end
+            end
+            if #candidates==1 then actor=candidates[1] end
+        end
+        if not actor then channels[2]=true;channels[3]=true end
+        return {kind=kind,channels=channels,actor=actor,
             group=recipient=="druzynie"}
     end
     if kinds[verb]=="support" then return {kind="support",channels={[2]=true,[3]=true,[4]=true}} end
@@ -6221,6 +6246,16 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                         end
                     end
                 end
+                if not focus and manual.actor then
+                    -- Another actor's manual cover is not a cancellation
+                    -- of this actor's outstanding confirmation.
+                    affected=pending.actor==manual.actor
+                    if pending.kind=="team_cover" then
+                        for _,id in ipairs(pending.recipients or {}) do
+                            if id==manual.actor then affected=true end
+                        end
+                    end
+                end
                 if same and affected then S.pending=nil end
             end
             phase("RĘCZNIE",focus and "Ręczny rozkaz ataku/wsparcia: bez odnowienia szyku."
@@ -6292,7 +6327,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             local row=matches_by_name[1]
             unlock_actor(row.id)
             if row.channel<4 then S.blocked[row.channel]=now() end
-            if S.pending and (S.pending.actor==row.id or S.pending.channel==row.channel) then S.pending=nil end
+            if S.pending and S.pending.actor==row.id then S.pending=nil end
             phase("GOTOWA","Pachołek gotowy do kolejnego manewru.")
             schedule()
         elseif #matches_by_name>1 then

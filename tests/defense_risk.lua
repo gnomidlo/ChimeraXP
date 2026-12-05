@@ -71,7 +71,7 @@ do
         {attacker="petone",defender="enemy2"}}
     assert(h.api.toggle(true));report(h)
     h.advance(5)
-    assert(h.sent[1]=="parozkaz petone wesprzyj",
+    assert(h.sent[1]=="rozkaz petone zaatakowac enemy1",
         "routine target alignment starts in a calm fight")
     h.p.combat.relations[#h.p.combat.relations+1]={
         attacker="enemy2",defender="me"}

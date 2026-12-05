@@ -9,8 +9,16 @@ for _,M in ipairs(models) do
     h.p.combat.relations={{attacker="me",defender="enemy1"},{attacker="petone",defender="enemy2"}}
     local function plan(blocked) return M.plan(assert(M.snapshot(h.gmcp)),c,enabled,blocked) end
     assert(plan().kind=="support","AUTO aligns an already engaged retainer")
-    assert(M.command(plan(),assert(M.snapshot(h.gmcp)))=="parozkaz petone wesprzyj")
+    assert(M.command(plan(),assert(M.snapshot(h.gmcp)))=="rozkaz petone zaatakowac enemy1")
     assert(plan({[2]={cover=true}}).kind=="support","formation cooldown does not suppress support")
+    local nonleader=assert(M.snapshot(h.gmcp));nonleader.leader="tank"
+    assert(M.command(plan(),nonleader)=="parozkaz petone wesprzyj","native fallback without leadership")
+    local cover={kind="cover",channel=2,actor="petone",protected="me",enemy="enemy2",room=nonleader.room}
+    assert(M.command(cover,nonleader)=="parozkaz petone zaslon")
+    cover.protected="friend"
+    assert(M.command(cover,nonleader)=="parozkaz petone zaslon friend przed enemy2")
+    local leader=assert(M.snapshot(h.gmcp))
+    assert(M.command(cover,leader)=="rozkaz petone zaslonic friend","prefer buff for other protected allies")
     assert(not plan({[2]={support=true}}),"manual target hold suppresses support")
     h.p.combat.relations[2]=nil
     assert(not plan(),"AUTO must not engage idle retainers")
@@ -71,10 +79,10 @@ do
     local h=fixture()
     h.p.combat.relations={{attacker="me",defender="enemy1"},{attacker="petone",defender="enemy2"},
         {attacker="pettwo",defender="enemy2"}}
-    h.fresh();h.advance(.2);assert(h.sent[1]=="parozkaz petone wesprzyj")
+    h.fresh();h.advance(.2);assert(h.sent[1]=="rozkaz petone zaatakowac enemy1")
     h.p.combat.relations[2].defender="enemy1"
     h.fresh();h.advance(.7)
-    assert(h.sent[2]=="parozkaz pettwo wesprzyj","own commands do not install manual target holds")
+    assert(h.sent[2]=="rozkaz pettwo zaatakowac enemy1","own commands do not install manual target holds")
     h.p.combat.relations[3].defender="enemy1"
     h.fresh();h.advance(5);assert(#h.sent==2,"confirmed focus is not spammed")
     h.api.stop();h.fresh();h.advance(20);assert(#h.sent==2,"STOP prevents further focus orders")
@@ -86,7 +94,7 @@ do
         {attacker="pettwo",defender="enemy3"}}
     h.emit("sysDataSendRequest","sysDataSendRequest","parozkaz petone zabij enemy2")
     h.fresh();h.advance(.2)
-    assert(h.sent[1]=="parozkaz pettwo wesprzyj","manual target only holds its recipient")
+    assert(h.sent[1]=="rozkaz pettwo zaatakowac enemy1","manual target only holds its recipient")
     h.dispose()
 end
 do
@@ -103,7 +111,7 @@ do
     local h=fixture()
     h.emit("sysDataSendRequest","sysDataSendRequest","parozkaz petone zaslon")
     h.p.combat.relations={{attacker="me",defender="enemy1"},{attacker="petone",defender="enemy2"}}
-    h.fresh();h.advance(.2);assert(h.sent[1]=="parozkaz petone wesprzyj","manual cover preserves support")
+    h.fresh();h.advance(.2);assert(h.sent[1]=="rozkaz petone zaatakowac enemy1","manual cover preserves support")
     h.dispose()
 end
 do
@@ -124,7 +132,7 @@ do
     h.fresh();h.advance(.2);assert(#h.sent==1,"mixed old/new IDs block commands")
     h.p.combat.relations[2].attacker="e9-new"
     h.fresh();h.advance(.2);assert(#h.sent==1,"new identity observes existing support cadence")
-    h.fresh();h.advance(4);assert(h.sent[2]=="parozkaz e9-new wesprzyj","only current ID is sent without a new 15s formation delay")
+    h.fresh();h.advance(4);assert(h.sent[2]=="rozkaz e9-new zaatakowac enemy1","only current ID is sent without a new 15s formation delay")
     h.dispose()
 end
 print("PASS focus: both planners, safety gates, manual scope and timed runtime arbitration")

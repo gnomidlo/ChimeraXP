@@ -32,5 +32,36 @@ matches={[2]='petone'}
 h.triggers[trigger]()
 assert(find('petone').cooldown==0,'readiness immediately clears pet cooldown')
 assert(tactics.status().on,'readiness never disables tactic engine')
+-- Give the retainers distinct display names and IDs, like live GMCP.
+for _,list in ipairs({h.p.group.members,h.p.entities.entities}) do
+    for _,m in ipairs(list) do
+        if m.id=='petone' then m.name='Isskana' end
+        if m.id=='pettwo' then m.name='Chasstana' end
+    end
+end
+h.fresh()
+h.emit('sysDataSendRequest',nil,'parozkaz petone zaslon')
+assert(find('Isskana').cooldown>0 and find('Chasstana').cooldown==0)
+h.emit('sysDataSendRequest',nil,'parozkaz Chasstana zaslon')
+assert(find('Isskana').cooldown>0 and find('Chasstana').cooldown>0)
+matches={[2]='Isskana'};h.triggers[trigger]()
+assert(find('Isskana').cooldown==0 and find('Chasstana').cooldown>0,
+    'first readiness does not unlock the other retainer')
+matches={[2]='Chasstana'};h.triggers[trigger]()
+assert(find('Chasstana').cooldown==0)
+h.emit('sysDataSendRequest',nil,'rozkaz Isskana zaslonic ciebie')
+assert(find('Isskana').cooldown>0 and find('Chasstana').cooldown==0)
+h.emit('sysDataSendRequest',nil,'rozkaz Chasstana zaslonic ciebie')
+assert(find('Isskana').cooldown>0 and find('Chasstana').cooldown>0)
+matches={[2]='Isskana'};h.triggers[trigger]()
+assert(find('Isskana').cooldown==0 and find('Chasstana').cooldown>0)
+h.emit('sysDataSendRequest',nil,'rozkaz Isskana zaatakowac enemy1')
+assert(find('Isskana').cooldown==0,'ordinary attack does not spend formation readiness')
+h.emit('sysDataSendRequest',nil,'rozkaz druzynie zaslonic ciebie')
+assert(find('Isskana').cooldown>0 and find('Chasstana').cooldown>0)
+assert(find('friend').cooldown>0,'collective order locks actual recipients')
+-- No readiness output from the ordinary order: existing timed fallback.
+h.advance(15.2)
+assert(find('Isskana').cooldown==0 and find('Chasstana').cooldown==0)
 h.dispose()
 print('PASS team manual cooldown, instant readiness and attack without maneuver cooldown')
