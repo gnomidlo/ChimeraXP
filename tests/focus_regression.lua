@@ -95,7 +95,7 @@ do
     h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
     h.p.vitals.hp=50
     h.fresh();h.advance(.2)
-    assert(h.sent[1]=="rozkaz petone zaslonic ciebie","manual attack does not disable protection")
+    assert(h.sent[1]=="parozkaz petone zaslon","manual attack does not disable protection")
     for _,r in ipairs(h.api.rows()) do assert(r.enabled) end
     h.dispose()
 end

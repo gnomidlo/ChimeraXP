@@ -43,11 +43,11 @@ do
     change_hp(h,"me",95);report(h)
     change_hp(h,"me",65);report(h)
     assert(#h.sent>=1,"danger causes a protective action")
-    assert(h.sent[1]:match("^rozkaz petone zaslonic ciebie$")
-        or h.sent[1]:match("^rozkaz pettwo zaslonic ciebie$"),
-        "Leader must address NPC protection with 'rozkaz ID zaslonic ciebie'")
+    assert(h.sent[1]:match("^parozkaz petone zaslon$")
+        or h.sent[1]:match("^parozkaz pettwo zaslon$"),
+        "NPC protection uses 'parozkaz ID zaslon'")
     assert(h.api.status().threat and h.api.status().threat.level=="critical")
-    local first=h.sent[1]:match("^rozkaz (%S+)")
+    local first=h.sent[1]:match("^parozkaz (%S+)")
     local second=first=="petone" and "pettwo" or "petone"
     local rows=h.api.rows()
     for _,row in ipairs(rows) do
@@ -60,7 +60,7 @@ do
         {attacker="enemy2",defender="me"}}
     change_hp(h,"me",46)
     report(h);report(h)
-    assert(#h.sent>=2 and h.sent[2]=="rozkaz "..second.." zaslonic ciebie",
+    assert(#h.sent>=2 and h.sent[2]=="parozkaz "..second.." zaslon",
         "second ready NPC rescues without waiting for the first NPC's cooldown")
     h.dispose()
 end
@@ -77,7 +77,7 @@ do
         attacker="enemy2",defender="me"}
     change_hp(h,"me",50)
     report(h)
-    assert(h.sent[2] and h.sent[2]:match("^rozkaz %S+ zaslonic ciebie$"),
+    assert(h.sent[2] and h.sent[2]:match("^parozkaz %S+ zaslon$"),
         "a critical HP drop must preempt an unrelated support confirmation")
     h.dispose()
 end

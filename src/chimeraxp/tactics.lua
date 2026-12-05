@@ -592,6 +592,16 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                         end
                     end
                 end
+                if not focus and manual.actor then
+                    -- Another actor's manual cover is not a cancellation
+                    -- of this actor's outstanding confirmation.
+                    affected=pending.actor==manual.actor
+                    if pending.kind=="team_cover" then
+                        for _,id in ipairs(pending.recipients or {}) do
+                            if id==manual.actor then affected=true end
+                        end
+                    end
+                end
                 if same and affected then S.pending=nil end
             end
             phase("RĘCZNIE",focus and "Ręczny rozkaz ataku/wsparcia: bez odnowienia szyku."
@@ -663,7 +673,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             local row=matches_by_name[1]
             unlock_actor(row.id)
             if row.channel<4 then S.blocked[row.channel]=now() end
-            if S.pending and (S.pending.actor==row.id or S.pending.channel==row.channel) then S.pending=nil end
+            if S.pending and S.pending.actor==row.id then S.pending=nil end
             phase("GOTOWA","Pachołek gotowy do kolejnego manewru.")
             schedule()
         elseif #matches_by_name>1 then
