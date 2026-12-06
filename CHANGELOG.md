@@ -1,3 +1,9 @@
+## 0.7.0-beta.52 — Rozkazy i własne manewry niezależnie
+
+- Własne zasłony i wycofanie w szyku mogą być wysyłane bez oczekiwania na potwierdzenie rozkazów. Rozkazy nie czekają na wynik własnego manewru. Każdy kanał ma osobne potwierdzenie GMCP i nadal respektuje gotowość, role i ustawienia.
+- Przy równoległych próbach uwzględniamy potencjalne przejęcia napastników w limitach obciążenia. STOP, zmiana pokoju i gotowość właściwego wykonawcy porządkują odpowiednie oczekujące akcje.
+- Regresje obejmują zbiorową osłonę z wycofaniem, własną zasłonę z rozkazem, niezależne potwierdzenia i wyłączone wycofanie.
+
 ## 0.7.0-beta.51 — Indywidualna gotowość pachołków
 
 - Preferowane są zwykłe rozkazy indywidualne i zbiorowe dla premii bojowych osłony i ataku. Bez przywództwa pachołki zachowują natywne `parozkaz`. Potwierdzanie osłony bez wskazanego napastnika uwzględnia wszystkich napastników chronionej postaci.
