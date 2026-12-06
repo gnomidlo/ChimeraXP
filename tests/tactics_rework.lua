@@ -128,7 +128,7 @@ do
     h.api.option("team_broadcast",true);h.api.option("retreat",true)
     h.p.vitals.hp=35
     h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
-    h.api.toggle(true);h.fresh();h.advance(5.3)
+    h.api.toggle(true);h.fresh();h.advance(.3)
     assert(#h.sent==2 and h.sent[1]=="rozkaz druzynie zaslonic ciebie"
         and h.sent[2]:match("^wycofaj sie za "), "group cover and retreat must not await GMCP: "..table.concat(h.sent," | "))
     assert(h.api.status().order_pending=="team_cover" and h.api.status().own_pending=="retreat")
@@ -173,7 +173,7 @@ do
     h.api.option("team_broadcast",true);h.api.option("retreat",false)
     h.p.vitals.hp=35
     h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
-    h.api.toggle(true);h.fresh();h.advance(5.3)
+    h.api.toggle(true);h.fresh();h.advance(.3)
     assert(#h.sent==1 and h.sent[1]=="rozkaz druzynie zaslonic ciebie",
         "parallel lanes must still obey disabled retreat")
     h.dispose()
