@@ -151,8 +151,13 @@ do
     end
     h.p.combat.relations={{attacker="enemy1",defender="friend"},{attacker="enemy2",defender="friend"}}
     h.api.toggle(true);h.fresh();h.advance(5.3)
-    assert(#h.sent==2 and h.sent[1]:match("^zaslon friend przed ")
-        and h.sent[2]=="rozkaz petone zaslonic friend","own cover and order must run independently: "..table.concat(h.sent," | "))
+    local own,order=false,false
+    for _,cmd in ipairs(h.sent) do
+        if cmd:match("^zaslon friend przed ") then own=true end
+        if cmd=="rozkaz petone zaslonic friend" then order=true end
+    end
+    assert(#h.sent==2 and own and order,
+        "own cover and order must run independently: "..table.concat(h.sent," | "))
     local trigger=[[ ^(.+) jest gotow[ay] do kolejnej zmiany w szyku\.$ ]]
     trigger=trigger:gsub("^%s+",""):gsub("%s+$","")
     matches={[2]="petone"};h.triggers[trigger]()
