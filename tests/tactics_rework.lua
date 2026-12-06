@@ -121,4 +121,56 @@ do
     api.configure("me","role","obronca");assert(old.role=="support","old addon settings remain intact")
     h.dispose()
 end
-print("PASS tactical rework: sequential decisions, patrol cooperation, readiness, identity, STOP, binding and migration")
+-- Both order and own-maneuver lanes run without waiting for the other.
+do
+    local h=fixture()
+    h.api.configure("me","role","chroniony")
+    h.api.option("team_broadcast",true);h.api.option("retreat",true)
+    h.p.vitals.hp=50
+    h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
+    h.api.toggle(true);h.fresh();h.advance(5.3)
+    assert(#h.sent==2 and h.sent[1]=="rozkaz druzynie zaslonic ciebie"
+        and h.sent[2]:match("^wycofaj sie za "), "group cover and retreat must not await GMCP: "..table.concat(h.sent," | "))
+    assert(h.api.status().order_pending=="team_cover" and h.api.status().own_pending=="retreat")
+    h.advance(1);assert(#h.sent==2,"no duplicate within either pending lane")
+    h.triggers["Jestes gotowa do kolejnej zmiany w szyku."]()
+    assert(h.api.status().order_pending=="team_cover" and not h.api.status().own_pending,
+        "own readiness must not cancel collective order")
+    h.api.stop();h.fresh();h.advance(20)
+    assert(#h.sent==2 and not h.api.status().order_pending and not h.api.status().own_pending)
+    h.dispose()
+end
+do
+    local h=fixture()
+    h.api.configure("me","role","obronca")
+    h.api.configure("petone","role","obronca")
+    h.api.configure("pettwo","enabled",false)
+    h.api.option("team_orders",false)
+    for _,list in ipairs({h.p.group.members,h.p.entities.entities}) do
+        for _,m in ipairs(list) do if m.id=="friend" then m.hp=50 end end
+    end
+    h.p.combat.relations={{attacker="enemy1",defender="friend"},{attacker="enemy2",defender="friend"}}
+    h.api.toggle(true);h.fresh();h.advance(5.3)
+    assert(#h.sent==2 and h.sent[1]:match("^zaslon friend przed ")
+        and h.sent[2]=="rozkaz petone zaslonic friend","own cover and order must run independently: "..table.concat(h.sent," | "))
+    local trigger=[[ ^(.+) jest gotow[ay] do kolejnej zmiany w szyku\.$ ]]
+    trigger=trigger:gsub("^%s+",""):gsub("%s+$","")
+    matches={[2]="petone"};h.triggers[trigger]()
+    assert(h.api.status().own_pending=="cover" and not h.api.status().order_pending,
+        "retainer readiness must not cancel own cover")
+    h.emit("chimera.room.changed");h.advance(.2)
+    assert(not h.api.status().own_pending and not h.api.status().order_pending)
+    h.dispose()
+end
+do
+    local h=fixture()
+    h.api.configure("me","role","chroniony")
+    h.api.option("team_broadcast",true);h.api.option("retreat",false)
+    h.p.vitals.hp=50
+    h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
+    h.api.toggle(true);h.fresh();h.advance(5.3)
+    assert(#h.sent==1 and h.sent[1]=="rozkaz druzynie zaslonic ciebie",
+        "parallel lanes must still obey disabled retreat")
+    h.dispose()
+end
+print("PASS tactical rework: independent own/order lanes, patrol cooperation, readiness, identity, STOP, binding and migration")

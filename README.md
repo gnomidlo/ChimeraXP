@@ -151,7 +151,7 @@ Planer korzysta ze spójnego obrazu GMCP: lokacja, jednostki, drużyna i walka. 
 
 Przebudowany wykonawca:
 
-- wysyła jedną próbę naraz; nie wydaje równolegle parozkazu i rozkazu graczowi dla tego samego przeciwnika;
+- niezależnie potwierdza własny manewr i rozkaz: do jednej oczekującej próby w każdym kanale; nie czeka z własną osłoną/wycofaniem na wynik rozkazu ani odwrotnie; rezerwuje możliwy przyrost napastników, aby zachować limity obciążenia;
 - oddziela wysłanie, potwierdzenie w GMCP i brak wyniku;
 - zachowuje lokalne odstępy manewrów i ograniczenie odwracania świeżego przydziału;
 - odrzuca wyłączonych Supportów jako automatycznie wybierany punkt odniesienia dla tanka;

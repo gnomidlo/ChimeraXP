@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.51",
+    version = "0.7.0-beta.52",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -5159,7 +5159,12 @@ function M.party(api)
 end
 local function count(s,id) return #(s.attackers[id] or {}) end
 local function ready_member(m) return m and m.hp and m.hp>0 and not m.stunned end
-local function can_take(s,id,n,c)
+local function can_take(s,id,n,c,from)
+    local extra=n
+    for source,reserved in pairs(s.pending_load and s.pending_load[id] or {}) do
+        if source==from then extra=extra+math.max(0,reserved-n)
+        else extra=extra+reserved end
+    end
     local m=s.members[id]
     local policy=M.policy(s,c,id)
     -- Do not save a threatened member by transferring attackers onto another
@@ -5167,7 +5172,7 @@ local function can_take(s,id,n,c)
     local danger=s.risk and s.risk[id]
     return policy.enabled and ready_member(m) and m.hp>=policy.min_hp
         and not (danger and danger.level=="critical")
-        and count(s,id)+n<=policy.max_load
+        and count(s,id)+extra<=policy.max_load
 end
 local function risk(s,id,n)
     local m=s.members[id]
@@ -5286,7 +5291,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
         local victim=s.members[protected]
         local performer=s.members[id]
         if not victim or not performer or not ready_member(victim)
-            or victim.hp==nil or not can_take(s,id,1,c) then return end
+            or victim.hp==nil or not can_take(s,id,1,c,protected) then return end
         local enemies=s.attackers[protected] or {}
         if #enemies==0 then return end
         if focus and (focus.protected~=protected or
@@ -5315,7 +5320,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
         local enemy=enemies[1]
         if focus then enemy=focus.enemy end
         local is_mass=ch==1 and c.mass and #enemies>=c.mass_min
-            and #enemies<=c.mass_max and can_take(s,id,#enemies,c)
+            and #enemies<=c.mass_max and can_take(s,id,#enemies,c,protected)
         local kind=is_mass and "mass" or "cover"
         local before=is_mass and enemies or {enemy}
         out[#out+1]={kind=kind,channel=ch,actor=id,protected=protected,
@@ -5358,7 +5363,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
                             end
                         end
                     end
-                    if allowed and can_take(s,id,count(s,me),c)
+                    if allowed and can_take(s,id,count(s,me),c,me)
                         and member.hp>=math.max(70,M.policy(s,c,id).min_hp)
                         and not member.casting then
                         out[#out+1]={kind="retreat",channel=1,actor=me,
@@ -5389,7 +5394,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
                             if pet.id==id then ch=i+1 end
                         end
                         if not p.enabled or not ready_member(s.members[id])
-                            or not can_take(s,id,#enemies,c)
+                            or not can_take(s,id,#enemies,c,protected)
                             or (s.maneuver_locked and s.maneuver_locked[id])
                             or blocked_for(blocked,ch,"cover")
                             or not enabled[ch] or s.members[id].casting then
@@ -5652,7 +5657,8 @@ end
 return I
 end
 factories["tactics"] = function()
--- One in-flight maneuver. Every plan is re-evaluated against current GMCP.
+-- Own maneuvers and orders have independent in-flight confirmations.
+-- Every plan is re-evaluated against current GMCP.
 local T={}
 function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     local gmcp=ctx:use("gmcp")
@@ -5674,7 +5680,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     if not persisted then config.team_broadcast=false end
     local S={on=config.protection,phase="WYŁĄCZONA",detail="Brak aktywnych funkcji taktyki.",
         enabled={true,true,true,true},received={},blocked={0,0,0,0},support={0,0,0,0},
-        retreat_until=0,last={},transfers={},pending=nil,barrier=0,destroyed=false,sending=false,
+        retreat_until=0,last={},transfers={},pending=nil,own_pending=nil,barrier=0,destroyed=false,sending=false,
         actor_ready_at={},health={},threat=nil,
         doctrine=nil,doctrine_wait=nil,doctrine_retry=0,doctrine_failed=false,join_until=0}
     local E={}
@@ -5901,7 +5907,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     function E.stop(reason)
         S.on=false;config.protection=false;config.party_attack=false
         config.join_combat=false;config.doctrines=false
-        S.pending=nil;S.received={};doctrine_reset();S.join_until=0
+        S.pending=nil;S.own_pending=nil;S.received={};doctrine_reset();S.join_until=0
         S.barrier=math.max(S.barrier,now()+3)
         save()
         phase("WYŁĄCZONA",reason or "Zatrzymano wszystkie funkcje taktyki.")
@@ -5915,7 +5921,10 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         end
         local was=active()
         S.on=enable;config.protection=enable
-        if not enable and S.pending and S.pending.kind~="support" and S.pending.kind~="team_attack" then S.pending=nil end
+        if not enable then
+            S.own_pending=nil
+            if S.pending and S.pending.kind~="support" and S.pending.kind~="team_attack" then S.pending=nil end
+        end
         if enable then
             S.barrier=now()+5
             if not was then activate() end
@@ -6009,7 +6018,10 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         save();phase("PRZYPISANO","Pachołek przypisany. Rola zapamiętana; automat wybierze manewr.");return true
     end
     function E.status()
-        return {on=S.on,phase=S.phase,detail=S.detail,pending=S.pending and S.pending.kind,
+        return {on=S.on,phase=S.phase,detail=S.detail,
+            pending=S.pending and S.pending.kind or S.own_pending and S.own_pending.kind,
+            order_pending=S.pending and S.pending.kind,
+            own_pending=S.own_pending and S.own_pending.kind,
             threat=S.threat,ambiguous=S.ambiguous,team_orders=config.team_orders,
             team_broadcast=config.team_broadcast,retreat=config.retreat,mass=config.mass,
             doctrines=config.doctrines,join_combat=config.join_combat,party_attack=config.party_attack==true,
@@ -6018,9 +6030,10 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                 or S.doctrine_wait and "Oczekuję na potwierdzenie" or nil}
     end
     local function invalid_room()
-        S.received={};S.pending=nil;S.health={};S.threat=nil
+        S.received={};S.pending=nil;S.own_pending=nil;S.health={};S.threat=nil
         if active() then phase("SYNCHRONIZACJA","Nowa lokacja: czekam na aktualne dane.") end
     end
+    local schedule
     local function evaluate()
         if S.destroyed or not active() then return end
         local reason=integration.check(nil)
@@ -6046,25 +6059,57 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         for id in pairs(s.members) do
             if actor_ready(id)>t then s.maneuver_locked[id]=true end
         end
-        -- A queued routine attack/support is never allowed to delay a
-        -- newly detected life-saving maneuver for its full 3s ack window.
-        -- Keep protection/retreat attempts serialized until confirmed.
+        -- Routine orders may be preempted by urgent protection. An
+        -- outstanding order never occupies the character's own maneuver lane.
         if S.pending and S.threat and S.threat.level=="critical"
             and (S.pending.kind=="support" or S.pending.kind=="team_attack") then
             S.pending=nil
         end
-        if S.pending then
-            local p=S.pending
+        local function destinations(p)
+            if p.kind=="team_cover" then return p.recipients or {} end
+            if p.kind=="retreat" then return {p.protected} end
+            if p.kind=="cover" or p.kind=="mass" then return {p.actor} end
+            return {}
+        end
+        local function source(p)
+            return p.kind=="retreat" and p.actor or p.protected
+        end
+        local function settle(key)
+            local p=S[key]
+            if not p then return end
             if M.confirmed(p,s) then
-                S.last[p.channel]=p;S.pending=nil
+                S.last[p.channel]=p;S[key]=nil
                 for _,enemy in ipairs(p.confirmation_targets or p.before_targets or {}) do
-                    local target=p.kind=="retreat" and p.protected or p.actor
-                    if s.targets[enemy]==target then S.transfers[enemy]={from=p.kind=="retreat" and p.actor or p.protected,until_at=t+12} end
+                    for _,id in ipairs(destinations(p)) do
+                        if s.targets[enemy]==id then
+                            S.transfers[enemy]={from=source(p),until_at=t+12}
+                        end
+                    end
                 end
                 phase("POTWIERDZONA","Wynik manewru potwierdzony przez dane walki.")
-            elseif t-p.sent_at<3 then phase("PRÓBA","Czekam na wynik manewru.")
-            else S.pending=nil;phase("NIEPOTWIERDZONA","Brak potwierdzenia; zachowuję odstęp przed kolejną próbą.") end
-            return
+            elseif t-p.sent_at>=3 then
+                S[key]=nil
+                phase("NIEPOTWIERDZONA","Brak potwierdzenia; zachowuję odstęp przed kolejną próbą.")
+            end
+        end
+        settle("pending");settle("own_pending")
+        -- Reserve possible incoming enemies until GMCP confirms the action.
+        -- Two actions drawing from the same protected member cannot transfer
+        -- more than that member's current attackers; different sources add.
+        s.pending_load={}
+        for _,key in ipairs({"pending","own_pending"}) do
+            local p=S[key]
+            if p then
+                local from=source(p)
+                if from then
+                    local n=p.kind=="cover" and 1 or #(p.before_targets or {})
+                    n=math.min(n,#(s.attackers[from] or {}))
+                    for _,id in ipairs(destinations(p)) do
+                        s.pending_load[id]=s.pending_load[id] or {}
+                        s.pending_load[id][from]=math.max(s.pending_load[id][from] or 0,n)
+                    end
+                end
+            end
         end
         -- Emergency protection does not wait for initial idle-sync delay.
         -- Normal orders keep the original five-second safety barrier.
@@ -6075,6 +6120,10 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             {cover=math.max(S.blocked[3],actor_ready(config.minions[2].id))>t,
              support=S.support[3]>t},
             {cover=S.blocked[4]>t,support=S.support[4]>t}}
+        if S.own_pending then blocked[1]=true end
+        if S.pending then
+            for ch=2,4 do blocked[ch]=true end
+        end
         if S.ambiguous then
             for i,pet in ipairs(config.minions) do
                 local confirmed=config.confirmed_minions[i]
@@ -6095,6 +6144,11 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local d=M.plan(s,config,S.enabled,blocked,nil,suppress_attack,S.on)
         -- Life-saving formation actions take precedence. Doctrine selection is
         -- independent of formation cooldown and also runs during recovery.
+        if not d and (S.pending or S.own_pending) then
+            phase("PRÓBA",S.pending and S.own_pending and "Czekam na wynik rozkazu i własnego manewru."
+                or S.pending and "Czekam na wynik rozkazu." or "Czekam na wynik własnego manewru.")
+            return
+        end
         local routine=not d or d.kind=="support" or d.kind=="team_attack"
         if routine and config.join_combat and not xp.started and not xp.defensive_only
             and t>=S.join_until and not (S.threat and S.threat.level=="critical") then
@@ -6151,11 +6205,12 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                 phase("STABILIZACJA","Nie odwracam świeżej zmiany szyku.");return
             end
         end
-        -- Commands are built from the same validated room snapshot. No partner
-        -- command may race this one for the same enemy or protected unit.
+        -- At most one outstanding action per lane; the other lane may act
+        -- against the same protected member if the planner's safety gates allow.
         local command=M.command(d,s)
         if not command then phase("BLOKADA","Nie można zbudować poprawnego rozkazu.");return end
-        d.sent_at=t;S.pending=d
+        local lane=d.channel==1 and "own_pending" or "pending"
+        d.sent_at=t;S[lane]=d
         -- A maneuver locks the *actor* for fifteen seconds, never the
         -- command issuer or the slot used to address that actor.
         if d.kind=="team_cover" then
@@ -6169,11 +6224,14 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         end
         if d.kind=="retreat" then S.retreat_until=t+15 end
         S.sending=true;local ok,problem=pcall(function() ctx:send(command,true) end);S.sending=false
-        if not ok then S.pending=nil;S.enabled[d.channel]=false;phase("BŁĄD",tostring(problem));return end
+        if not ok then S[lane]=nil;S.enabled[d.channel]=false;phase("BŁĄD",tostring(problem));return end
         phase("PRÓBA",d.reason)
+        -- Re-evaluate the independent lane promptly, without waiting for
+        -- confirmation or the regular half-second polling timer.
+        if not S.pending or not S.own_pending then schedule() end
     end
     local queued=false
-    local function schedule()
+    schedule=function()
         if queued or S.destroyed then return end
         queued=true
         ctx:timer(0.08,function()
@@ -6267,7 +6325,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             local current=snapshot()
             if current then lock_actor(current.self_id,now(),15) end
             S.blocked[1]=math.max(S.blocked[1],now()+15)
-            if S.pending and S.pending.channel==1 then S.pending=nil end
+            S.own_pending=nil
             phase("RĘCZNIE","Ręczny manewr: czekam na odnowienie, automatyka nadal działa.")
         end
     end)
@@ -6292,7 +6350,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
                 local current=snapshot()
                 if current then
                     unlock_actor(current.self_id)
-                    if S.pending and S.pending.actor==current.self_id then S.pending=nil end
+                    S.own_pending=nil
                 end
                 S.retreat_until=now()
                 S.blocked[1]=now()
@@ -6303,7 +6361,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             local current=snapshot()
             if current then lock_actor(current.self_id,now(),15) end
             S.blocked[1]=math.max(S.blocked[1],now()+15)
-            if S.pending and S.pending.channel==1 then S.pending=nil end
+            S.own_pending=nil
             phase("ODNOWIENIE","MUD odmówił manewru; czekam na gotowość.")
         end)
         ctx:trigger_exact("Komu i jaki rozkaz chcesz wydac?",function()
@@ -6352,7 +6410,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     if legacy_focus~=nil then save() end
     if active() then activate() end
     ctx:timer(0.5,schedule,true)
-    ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil end)
+    ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil;S.own_pending=nil end)
     detect()
     -- Persist the schema-3 migration once, so legacy target/task selectors
     -- cannot reappear in saved settings after the next restart.
