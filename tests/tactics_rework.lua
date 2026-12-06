@@ -126,7 +126,7 @@ do
     local h=fixture()
     h.api.configure("me","role","chroniony")
     h.api.option("team_broadcast",true);h.api.option("retreat",true)
-    h.p.vitals.hp=50
+    h.p.vitals.hp=35
     h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
     h.api.toggle(true);h.fresh();h.advance(5.3)
     assert(#h.sent==2 and h.sent[1]=="rozkaz druzynie zaslonic ciebie"
@@ -171,7 +171,7 @@ do
     local h=fixture()
     h.api.configure("me","role","chroniony")
     h.api.option("team_broadcast",true);h.api.option("retreat",false)
-    h.p.vitals.hp=50
+    h.p.vitals.hp=35
     h.p.combat.relations={{attacker="enemy1",defender="me"},{attacker="enemy2",defender="me"}}
     h.api.toggle(true);h.fresh();h.advance(5.3)
     assert(#h.sent==1 and h.sent[1]=="rozkaz druzynie zaslonic ciebie",
