@@ -6228,7 +6228,11 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         phase("PRÓBA",d.reason)
         -- Re-evaluate the independent lane promptly, without waiting for
         -- confirmation or the regular half-second polling timer.
-        if not S.pending or not S.own_pending then schedule() end
+        local routine_order=d.kind=="support" or d.kind=="team_attack"
+        if (not S.pending or not S.own_pending)
+            and not (routine_order and S.threat and S.threat.level=="critical") then
+            schedule()
+        end
     end
     local queued=false
     schedule=function()
