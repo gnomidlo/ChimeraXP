@@ -260,7 +260,12 @@ function M.party(api)
 end
 local function count(s,id) return #(s.attackers[id] or {}) end
 local function ready_member(m) return m and m.hp and m.hp>0 and not m.stunned end
-local function can_take(s,id,n,c)
+local function can_take(s,id,n,c,from)
+    local extra=n
+    for source,reserved in pairs(s.pending_load and s.pending_load[id] or {}) do
+        if source==from then extra=extra+math.max(0,reserved-n)
+        else extra=extra+reserved end
+    end
     local m=s.members[id]
     local policy=M.policy(s,c,id)
     -- Do not save a threatened member by transferring attackers onto another
@@ -268,7 +273,7 @@ local function can_take(s,id,n,c)
     local danger=s.risk and s.risk[id]
     return policy.enabled and ready_member(m) and m.hp>=policy.min_hp
         and not (danger and danger.level=="critical")
-        and count(s,id)+n<=policy.max_load
+        and count(s,id)+extra<=policy.max_load
 end
 local function risk(s,id,n)
     local m=s.members[id]
@@ -387,7 +392,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
         local victim=s.members[protected]
         local performer=s.members[id]
         if not victim or not performer or not ready_member(victim)
-            or victim.hp==nil or not can_take(s,id,1,c) then return end
+            or victim.hp==nil or not can_take(s,id,1,c,protected) then return end
         local enemies=s.attackers[protected] or {}
         if #enemies==0 then return end
         if focus and (focus.protected~=protected or
@@ -416,7 +421,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
         local enemy=enemies[1]
         if focus then enemy=focus.enemy end
         local is_mass=ch==1 and c.mass and #enemies>=c.mass_min
-            and #enemies<=c.mass_max and can_take(s,id,#enemies,c)
+            and #enemies<=c.mass_max and can_take(s,id,#enemies,c,protected)
         local kind=is_mass and "mass" or "cover"
         local before=is_mass and enemies or {enemy}
         out[#out+1]={kind=kind,channel=ch,actor=id,protected=protected,
@@ -459,7 +464,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
                             end
                         end
                     end
-                    if allowed and can_take(s,id,count(s,me),c)
+                    if allowed and can_take(s,id,count(s,me),c,me)
                         and member.hp>=math.max(70,M.policy(s,c,id).min_hp)
                         and not member.casting then
                         out[#out+1]={kind="retreat",channel=1,actor=me,
@@ -490,7 +495,7 @@ function M.plan(s,c,enabled,blocked,focus,suppress_team_attack,protection)
                             if pet.id==id then ch=i+1 end
                         end
                         if not p.enabled or not ready_member(s.members[id])
-                            or not can_take(s,id,#enemies,c)
+                            or not can_take(s,id,#enemies,c,protected)
                             or (s.maneuver_locked and s.maneuver_locked[id])
                             or blocked_for(blocked,ch,"cover")
                             or not enabled[ch] or s.members[id].casting then
