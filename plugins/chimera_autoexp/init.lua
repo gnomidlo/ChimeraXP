@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.52",
+    version = "0.7.0-beta.53",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -2362,7 +2362,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.52 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.53 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2489,7 +2489,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.52"},
+                {"Wersja", "0.7.0-beta.53"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3325,6 +3325,13 @@ return {
         end
         return {
             status=status,
+            -- The collapsed HUD refreshes every second. Expose only the name,
+            -- never the mutable profile, its route or the full area catalog.
+            hud_status=function()
+                local s,p=status(),profile()
+                s.area_name=p and p.name
+                return s
+            end,
             issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
                 if hooks.party_attack_enabled then return hooks.party_attack_enabled() end
@@ -6423,6 +6430,199 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
 end
 return T
 end
+factories["hud_bar"] = function()
+-- The bar only sees scalar patrol data and the current tactical report.
+-- Leave Geyser, menu ownership and all game commands to hud.lua.
+return function(P,esc,short,clock)
+    local mint,amber,rose="#9EF5B8","#FFDC82","#FF918F"
+    local phases={
+        DARK_STOP="STOP", DARK_RETREAT="ODWRÓT", INTERVENTION="ALARM",
+        REST_FATIGUE="SIŁY", RECOVERY="REGENERACJA", WAIT_VISIBILITY="WIDOCZNOŚĆ",
+        WAIT_ENTITIES="DANE", MANUAL_MOVE="RĘCZNIE", COOLDOWN="OCZEKIWANIE",
+        COMBAT="WALKA", ENGAGING="WALKA", LOOTING="ŁUPY", VERIFY_ENTRY="WEJŚCIE",
+        COMPLETE="KONIEC", ASCENDING="AWANS", WAIT_COMBAT="DANE", WAIT_HP="DANE"
+    }
+    local function stage(st)
+        if st.phase=="DARK_STOP" or st.phase=="INTERVENTION" then return phases[st.phase],rose end
+        if st.phase=="DARK_RETREAT" then return "ODWRÓT",amber end
+        if st.emergency or st.phase=="EMERGENCY_RETREAT" or st.phase=="AVOID_ESCAPE" then return "ODWRÓT",rose end
+        if st.phase=="RETREAT" then return "ODWRÓT",amber end
+        if st.phase=="MANUAL_MOVE" then return "RĘCZNIE",amber end
+        if st.paused then return "PAUZA",amber end
+        if not st.started then return phases[st.phase] or "POSTÓJ",P.muted end
+        if st.economy then return "HANDEL",mint end
+        return phases[st.phase] or "PATROL",mint
+    end
+    local function warning(st,ts)
+        if st.phase=="DARK_STOP" or st.phase=="DARK_RETREAT" then
+            return "Ciemność",st.phase=="DARK_STOP" and rose or amber,"session"
+        end
+        if st.phase=="INTERVENTION" then
+            return (st.reason or "Przejmij sterowanie"):gsub("^ALARM: *",""),rose,"session"
+        end
+        local t=ts.on and ts.threat
+        if not t or (t.level~="critical" and t.level~="warning") then return end
+        local hp=math.floor(t.hp+0.5).."%"
+        local label=t.name.." "..hp
+        -- Low HP alone doesn't tell us whether someone is already covering.
+        if not ts.pending and (ts.detail or ""):find("HP; brak osłony",1,true) then
+            label=label.." · brak osłony"
+        end
+        return label,t.level=="critical" and rose or amber,"tactics",hp,t.name
+    end
+    local function thought(ts)
+        local detail=ts.detail or ts.phase
+        if ts.order_pending and ts.own_pending then detail="Czekam na wynik rozkazu i manewru"
+        elseif ts.pending then detail=ts.order_pending and "Czekam na wynik rozkazu" or "Czekam na wynik manewru"
+        elseif not ts.on then detail=ts.party_attack and "Wspólny cel wł." or "Wspólny cel wył."
+        elseif ts.phase=="WYŁĄCZONA" then detail="Oczekiwanie na dane"
+        elseif ts.phase=="ODNOWIENIE" then detail="Odnowienie"
+        elseif detail=="Szyk bezpieczny; monitoruje HP." then detail="Szyk bezpieczny" end
+        if ts.doctrines then detail=detail.." · "..(ts.doctrine_detail or ts.doctrine or "Doktryny") end
+        return detail
+    end
+    -- Geyser wraps its message in a point-sized div. Specify the actual
+    -- logical pixel size inside it so that it matches our fixed bar height.
+    local function span(s,color,px,font,regular)
+        return "<span style='font-family:"..(font or "Segoe UI")..";font-size:"..px.."px;color:"..
+            color..";white-space:nowrap;'>"..(regular and esc(s) or "<b>"..esc(s).."</b>").."</span>"
+    end
+    -- Qt renders the small inline SVGs from the plugin itself. This keeps
+    -- sizes stable across fonts without downloading or installing assets.
+    local paths={
+        shield="M12 2L21 4V11Q21 17 12 22Q3 17 3 11V4Z",
+        arrow="M4 8L12 16L20 8",pause="M7.5 4V20M16.5 4V20",
+        play="M5 3L21 12L5 21Z",stop="M3 3H21V21H3Z",
+        dot="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2Z",
+        more="M4 12h.1M12 12h.1M20 12h.1",
+        alert="M10.6 3.2Q12 1 13.4 3.2L22 19Q23 21 21 21H3Q1 21 2 19ZM12 9V14M12 17v.1",
+        gear="M10 2H14L15 4.5L17 5.3L19.6 4.5L22 8L20 10.1V13.9L22 16L19.6 19.5L17 18.7L15 19.5L14 22H10L9 19.5L7 18.7L4.4 19.5L2 16L4 13.9V10.1L2 8L4.4 4.5L7 5.3L9 4.5ZM16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12Z"
+    }
+    local strokes={more=4.8,arrow=3.3,pause=3.1,gear=2,alert=1.9}
+    local icons={}
+    local function icon(name,color,size)
+        local key=name..color..size
+        if not icons[key] then
+            local fill=name=="play" or name=="dot" or name=="stop"
+            local stroke=strokes[name] or 2.2
+            local svg='<svg xmlns="http://www.w3.org/2000/svg" width="'..size..'" height="'..size..
+                '" viewBox="0 0 24 24"><path stroke="'..color..'" stroke-width="'..stroke..
+                '" fill="'..(fill and color or "none")..'" stroke-linecap="round" stroke-linejoin="round" d="'..paths[name]..'"/></svg>'
+            local data=svg:gsub("[^%w%-%.]",function(c) return string.format("%%%02X",c:byte()) end)
+            icons[key]="<img style='vertical-align:middle;' src='data:image/svg+xml,"..data.."'>"
+        end
+        return icons[key]
+    end
+    -- Limit variable-length text by glyphs, never by UTF-8 bytes.
+    local function fit(text,width,px)
+        local est,count=0,0
+        for c in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            local em=c:find("[ilI%. ,j:']") and .32 or c:find("[WMmw]") and .95
+                or c:find("[A-Z]") and .75 or .61
+            est=est+px*em
+            if est>width then return short(text,math.max(1,count-1)),width end
+            count=count+1
+        end
+        return text,math.ceil(est)
+    end
+    return function(w,tactical,st,ts,put)
+        local narrow,tiny=w<760,w<480
+        local wide=w>=960 or (narrow and w>=640)
+        local px=tiny and 13 or (wide and 18 or 15)
+        local gap=wide and 6 or 4
+        local x,right=gap,w-gap
+        local y,h=tactical and 1 or 5,tactical and 31 or 34
+        local cy=tactical and 15 or 5
+        local arrow="&nbsp;"..icon("arrow",P.text,px-1)
+        local function from_right(key,width,html,menu,hint,style)
+            right=right-width
+            local control=key=="pause" or key=="stop" or key=="settings" or key=="more"
+            put(key,right,control and cy or y,width,control and 34 or h,html,menu,hint,style)
+            right=right-gap
+        end
+        -- Allocate controls first. Neither changing an area nor raising an
+        -- alarm may displace Pause or Stop, even when the clock is hidden.
+        if not narrow then
+            from_right("settings",38,icon("gear",P.text,25),"settings","Ustawienia")
+        elseif wide then
+            right=w-14
+        end
+        local active=st.started or st.paused or st.phase~="OFF"
+        local stopcolor=active and "#111721" or "#9299A4"
+        local stoptext=icon("stop",stopcolor,px-2)
+        if w>=300 then stoptext=stoptext.."&nbsp; "..span("Stop",stopcolor,px) end
+        from_right("stop",w<300 and 34 or tiny and 65 or wide and 84 or 76,
+            stoptext,nil,"Zatrzymaj wyprawę",active and "halt" or "idle")
+        local play=not st.started or st.paused
+        from_right("pause",tiny and 32 or 38,play and icon("play",mint,px+3)
+            or icon("pause",P.text,px+4),nil,
+            not st.started and "Rozpocznij" or st.paused and "Wznów" or "Pauza")
+        if narrow then from_right("more",tiny and 32 or 42,icon("more",P.text,px+4),"more","Więcej") end
+        local second_end=right
+        local protection=ts.on and "Ochrona wł." or "Ochrona wył."
+        local color=ts.on and mint or P.muted
+        local shield=icon("shield",
+            ts.on and st.started and not tactical and P.text or color,px+5).."&nbsp; "
+        if tactical and not narrow then
+            from_right("tactics",px*6+6,span("Taktyka",P.text,px)..arrow,"tactics","Taktyka")
+        elseif not tactical and w>=540 then
+            from_right("tactics",px*10,shield..span(protection,P.text,px)..arrow,"tactics",protection.." · Taktyka")
+        end
+        if not narrow then
+            from_right("party",px*6+6,span("Drużyna",P.text,px)..arrow,"party","Drużyna")
+        end
+
+        local name,ink=stage(st)
+        local alert,tint,target,hp,member=warning(st,ts)
+        local dot=not tactical and not narrow
+        local stagew=math.min(right-x,px*6+(dot and 9 or 0))
+        local size=#name>10 and px-2 or tiny and px or px+2
+        if #name>10 and stagew<125 then name=short(name,8) end
+        put("stage",x,y,stagew,h,(dot and icon("dot",ink,px-5).."&nbsp; " or "")..
+            span(name,ink,size),"session",name.." · Sesja wyprawy")
+        x=x+stagew+gap
+        local timer=st.started and not st.tower and not alert
+        local reserve=alert and (narrow and right-x or math.min(px*14,math.max(0,right-x-82)))
+            or timer and (px*6+gap) or 0
+        local space=right-x-reserve
+        if not narrow or space>=100 then
+            local area=st.tower and "Wieża" or st.area_name or "Expowiska"
+            local text,tw=fit(area,math.min(px*17,space-px-18),px)
+            local aw=math.min(space,tw+px+10)
+            put("areas",x,y,aw,h,span(text,P.text,px)..arrow,"areas",area.." · Expowiska")
+            x=x+aw+gap
+        end
+        local remaining=right-x
+        if alert and remaining>=24 then
+            local aw=math.min(remaining,px*(alert=="Ciemność" and 8 or 15))
+            local text=fit(alert,aw-px-14,px)
+            if hp and text~=alert then
+                local room=aw-px-12-(#hp+.5)*px*.62
+                text=room>=px*2 and fit(member,room,px).." "..hp or hp
+            end
+            if alert=="Ciemność" and remaining<96 then text="Ciemno" end
+            local mark=icon("alert",tint,px+7)
+            put("alert",x,y,aw,h,mark..
+                (remaining>=60 and "&nbsp; "..span(text,tint,px) or ""),target,alert)
+        elseif timer and remaining>=px*5+4 then
+            put("badge",x,y,math.min(remaining,px*6),h,
+                span(clock(st.elapsed),P.muted,px+1,"Consolas",true),"session","Sesja wyprawy")
+        end
+        if tactical then
+            local sw=math.min(px*9,second_end-gap)
+            put("shield",gap,32,sw,30,shield..span(protection,color,px),"tactics",protection.." · Taktyka")
+            local dx=sw+gap*2
+            local width=second_end-dx
+            if width>=80 then
+                local full=thought(ts)
+                local text,tw=fit(full,width-28,px)
+                put("defense_thought",dx,32,math.min(width,tw+28),30,
+                    span("│  "..text,P.muted,px,nil,true),"tactics",ts.detail or full)
+            end
+        end
+    end
+end
+end
 factories["hud"] = function()
 -- Compact ChimeraVIP-style top bar. Party health belongs to Kondycje.
 local H={}
@@ -6439,9 +6639,9 @@ local ICON={party="☷",shield="◇",attack="⚔",area="⌖",gear="⚙",close="�
 local STYLES={
     base={radius=6,pad=2,font=9},
     bar={radius=0,pad=0,font=10},
-    nav={radius=7,pad=3,font=9,hover=P.raised},
-    toolbar={radius=9,pad=3,font=12,hover=P.raised},
-    danger={radius=9,pad=3,font=12,hover="#593440"},
+    nav={radius=5,pad=0,hover=P.raised},
+    halt={radius=5,pad=0,hover="#E8A6A9"},
+    idle={radius=5,pad=0},
     panel={radius=10,pad=0,border=P.line},
     title={radius=0,pad=0,font=10,bold=true},
     subtitle={radius=0,pad=0,font=8},
@@ -6479,15 +6679,16 @@ local ROLE_DETAILS={
     chroniony="Wymaga ochrony; nie przejmuje napastników."
 }
 local ROLE_ORDER={"obronca","asekurant","zrownowazony","chroniony"}
-function H.new(ctx,patrol,tactics,stop)
+function H.new(ctx,patrol,tactics,stop,bar)
     local self={labels={},widgets={},menu=nil,page=1,shown=true,destroyed=false}
     local settings=ctx:saved("hud",{});if type(settings)~="table" then settings={} end
     self.shown=settings.visible~=false
     ctx.state.hud_generation=(ctx.state.hud_generation or 0)+1
     local prefix="chimeraxp."..ctx.state.hud_generation.."."
-    -- A single, dependable bar height; the old "Większy pasek" toggle was cosmetic.
     settings.large=nil
-    local height=44
+    local tactical=settings.layout=="tactical"
+    local height=tactical and 64 or 44
+    local render_bar=bar(P,esc,short,clock)
     local before,owned
     local function available() return type(Geyser)=="table" and type(Geyser.Container)=="table" and type(Geyser.Label)=="table" end
     local function screen()
@@ -6513,8 +6714,17 @@ function H.new(ctx,patrol,tactics,stop)
         local item=self.labels[key]
         local name=prefix..key
         if not item then
-            item={widget=Geyser.Label:new({name=name,x=x,y=y,width=w,height=h},parent),parent=parent}
+            local opts={name=name,x=x,y=y,width=w,height=h}
+            if parent==self.root then opts.format="c" end
+            item={widget=Geyser.Label:new(opts,parent),parent=parent}
             self.labels[key]=item;self.widgets[#self.widgets+1]=key
+            -- Bind native callbacks once. Menu row slots change purpose
+            -- across pages, so always dispatch to their current action.
+            local function callback()
+                if not self.destroyed and self.shown and item.visible and item.fn then item.fn() end
+            end
+            if type(item.widget.setClickCallback)=="function" then item.widget:setClickCallback(callback)
+            elseif type(setLabelClickCallback)=="function" then setLabelClickCallback(name,callback) end
         else
             if item.x~=x or item.y~=y then item.widget:move(x,y) end
             if item.w~=w or item.h~=h then item.widget:resize(w,h) end
@@ -6533,11 +6743,11 @@ function H.new(ctx,patrol,tactics,stop)
         local html=html_override or "<font color='"..(tint or P.text).."'>"..esc(text).."</font>"
         if item.css~=css then item.widget:setStyleSheet(css);item.css=css end
         if item.html~=html then item.widget:echo(html);item.html=html end
-        local callback=function() if not self.destroyed and fn then fn() end end
-        if type(item.widget.setClickCallback)=="function" then item.widget:setClickCallback(callback)
-        elseif type(setLabelClickCallback)=="function" then setLabelClickCallback(name,callback) end
-        if type(item.widget.show)=="function" then item.widget:show() end
+        item.fn=fn
+        if not item.visible and type(item.widget.show)=="function" then item.widget:show() end
+        item.visible=true
         self.used[key]=true
+        return item
     end
     local function prefill(command)
         if type(setCmdLine)=="function" then setCmdLine("/exp "..command) else ctx.log.info("/exp "..command) end
@@ -6546,12 +6756,12 @@ function H.new(ctx,patrol,tactics,stop)
     function self:open(name)
         if self.destroyed then return end
         if not available() then return false end
-        self.shown=true;save()
+        if not self.shown then self.shown=true;save() end
         -- An `and nil or name` expression cannot close a Lua menu.
         if self.menu==name or (self.menu and self.anchor==name) then self.menu=nil else self.menu=name end
         self.page=1
         if name=="areas" then self.nearby=nil end
-        if name=="party" or name=="tactics" or name=="areas" or name=="settings" then self.anchor=name end
+        self.anchor=name=="session" and "stage" or name
         if name~="member" and name~="member_advanced" then self.selected=nil end
         self:render()
     end
@@ -6564,6 +6774,7 @@ function H.new(ctx,patrol,tactics,stop)
             {"Margines przed HUD",before and (tostring(before).." px") or "-"},
             {"Margines zarezerwowany przez HUD",owned and (tostring(owned).." px") or "-"},
             {"Wysokość HUD",tostring(height).." px"},
+            {"Układ",tactical and "Taktyczna" or "Wyprawa"},
             {"HUD",self.shown and "WŁ." or "WYŁ."},
             {"Pasek narzędzi Mudlet","Natywny; ChimeraXP nie zmienia rozmiaru ikon."}
         })
@@ -6593,7 +6804,15 @@ function H.new(ctx,patrol,tactics,stop)
             or self.menu=="trade" or self.menu=="profiles") then
             self.menu="settings";self.page=1
         end
-        if self.menu=="party" then
+        if self.menu=="more" then
+            title="Więcej"
+            for _,entry in ipairs({{"party","Drużyna",ICON.party},{"tactics","Taktyka",ICON.shield},
+                {"areas",st.tower and "Wieża" or "Expowiska",ICON.area},{"settings","Ustawienia",ICON.gear},
+                {"session","Sesja",ICON.session}}) do
+                local key=entry[1]
+                add(entry[2],function() self:open(key) end,P.text,"action",{icon=entry[3]})
+            end
+        elseif self.menu=="party" then
             title="Drużyna"
             toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
                 "Zasłania zagrożonych członków drużyny",ICON.shield)
@@ -6680,7 +6899,7 @@ function H.new(ctx,patrol,tactics,stop)
                 ts.doctrines and ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP",ICON.star)
             toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
                 nil,ICON.attack)
-            note="Stan: "..ts.phase.." · Ustawienia globalne."
+            note=ts.on and ts.detail or ("Stan: "..ts.phase.." · Ustawienia globalne.")
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -6723,6 +6942,12 @@ function H.new(ctx,patrol,tactics,stop)
             note="Kliknij teren, aby wybrać. Zarobek przełączysz obok nazwy."
         elseif self.menu=="settings" then
             title="Ustawienia ChimeraXP"
+            toggle("Belka taktyczna",tactical,function()
+                tactical=not tactical
+                height=tactical and 64 or 44
+                settings.layout=tactical and "tactical" or "expedition"
+                save();self:render()
+            end,tactical and "Taktyczna · dwa rzędy, 64 px" or "Wyprawa · jeden rząd, 44 px",ICON.sliders)
             if st.tower then
                 add("Wieża — ustawienia przez /exp wieza",nil,P.lavender,"hint")
                 add("Status Wieży",function() prefill("wieza status") end)
@@ -6783,6 +7008,12 @@ function H.new(ctx,patrol,tactics,stop)
             note="Sprzedaż według listy łupów profilu: "..table.concat(p and p.loot or {},", ")..". Obejmuje niesione przedmioty tych kategorii."
         elseif self.menu=="session" then
             title="Sesja wyprawy"
+            if st.tower then
+                add(p.name);add("Stan: "..st.phase)
+                add("Status Wieży",function() prefill("wieza status") end)
+                add("Punkty sesji",function() prefill("wieza sesja") end)
+                return items,title,st.reason or ""
+            end
             add("Teren: "..(p and p.name or "brak"));add("Czas działania: "..clock(st.elapsed))
             add("XP z komunikatów: +"..tostring(st.xp or 0))
             add("Stan: "..(st.economy and "HANDEL / "..st.economy or st.phase))
@@ -6790,16 +7021,22 @@ function H.new(ctx,patrol,tactics,stop)
             for _,mode in ipairs({"quiet","normal","debug"}) do
                 add("Komunikaty: "..mode..(snap.verbosity==mode and " ✓" or ""),function() request("glosnosc",mode) end)
             end
-            note=st.reason
+            note=st.reason or ""
         end
         return items,title,note
     end
+    local function hide()
+        if self.root_visible then
+            self.root:hide();self.overlay:hide()
+            if self.catalog then self.catalog:hide() end
+            self.root_visible=false
+            self.menu_rect=nil
+        end
+        release()
+    end
     local function draw()
         if self.destroyed then return end
-        if not self.shown then
-            if self.root then self.root:hide();self.overlay:hide();if self.catalog then self.catalog:hide() end end
-            release();return
-        end
+        if not self.shown then hide();return end
         if not available() then return end
         local w,h=screen()
         if owned and type(getBorderTop)=="function" and border()~=owned then
@@ -6807,116 +7044,52 @@ function H.new(ctx,patrol,tactics,stop)
             ctx.log.warn("Inny dodatek zmienił górny margines. HUD ChimeraXP ukryty; /exp hud on przywraca pasek.")
             patrol.pause("Konflikt układu HUD: przejmij sterowanie.")
             tactics.stop("Konflikt układu HUD.")
-            if self.root then self.root:hide();self.overlay:hide();if self.catalog then self.catalog:hide() end end
-            release();return
+            hide();return
         end
         if not self.root then
             before=border()
             self.root=Geyser.Container:new({name=prefix.."bar",x=0,y=0,width="100%",height=height})
             self.overlay=Geyser.Container:new({name=prefix.."overlay",x=0,y=height,width=w,height=1})
+            self.overlay:hide()
         end
-        local snap=patrol.snapshot();local st=snap.status;local ts=tactics.status();local rows=tactics.rows()
+        local st,ts=patrol.hud_status(),tactics.status()
         if type(setBorderTop)=="function" then
             if not owned then before=border() end
             -- The border reserves console space; it is not a Geyser y offset.
             owned=math.max(before or 0,height)
             if border()~=owned then setBorderTop(owned) end
         end
-        self.root:move(0,0);self.root:resize(w,height)
+        if self.width~=w or self.height~=height then
+            self.root:resize(w,height)
+            self.width,self.height=w,height
+        end
+        if not self.root_visible then self.root:show();self.root_visible=true end
         self.used={}
         widget("background",self.root,0,0,w,height,"",P.text,P.bg,nil,nil,"bar")
-        local small=w<900
-        local tight=w<560
-        local cw=32
-        cw=math.min(cw,math.max(3,math.floor(w*.09)))
-        local right=w-8-cw*3
-        local y=5;local bh=height-10
-        local widths=tight and {28,40,44} or small and {83,90,72} or {128,110,120}
-        local scale=math.min(1,math.max(.01,(right-20)/(widths[1]+widths[2]+widths[3])))
-        local x=8
-        local function nav(key,symbol,text,width,indicator)
-            width=math.max(1,math.floor(width*scale))
-            local selected=self.menu and self.anchor==key
-            local label=tight and symbol or (small and short(text,9) or text)
-            local html="<font color='"..(indicator or P.lavender).."'>"..esc(symbol).."</font>"
-                ..(tight and "" or "  <font color='"..P.text.."'>"..esc(label).."</font>")
-                ..(tight and "" or " <font color='"..P.soft.."'>⌄</font>")
-            widget(key,self.root,x,y,width,bh,label,P.text,
-                selected and P.raised or P.bg,function() self:open(key) end,html,"nav")
-            x=x+width+4
-        end
-        local xpcolor=not st.started and P.muted or st.paused and P.yellow or P.mint
-        local tacticscolor=ts.on and P.mint or P.yellow
-        nav("party",ICON.party,"Drużyna",widths[1],nil)
-        -- Status LED is visible even with the dropdown closed. The pilot
-        -- cares about AUTO on/off, not a tiny grey-on-grey shield glyph.
-        nav("tactics","●","Taktyka",widths[2],tacticscolor)
-        nav("areas",ICON.area,st.tower and "Wieża" or "Expowiska",widths[3],xpcolor)
-        widget("pause",self.root,right,y,cw-3,bh,
-            (not st.started or st.paused) and ICON.play or ICON.pause,
-            st.paused and P.yellow or P.mint,P.card,
-            function() request(not st.started and "start" or st.paused and "wznow" or "pauza") end,nil,"toolbar")
-        widget("stop",self.root,right+cw,y,cw-3,bh,ICON.stop,
-            P.rose,"#382A35",stop,nil,"danger")
-        widget("settings",self.root,right+cw*2,y,cw-3,bh,ICON.gear,
-            P.text,self.menu and self.anchor=="settings" and P.raised or P.bg,
-            function() self:open("settings") end,nil,"toolbar")
-        -- From left to right: combat state, live Defense reasoning, and
-        -- terrain + timer immediately beside the right-hand control buttons.
-        -- No second row, even at narrow widths.
-        local free=math.max(1,right-x-8)
-        local running=st.started or st.phase=="DARK_STOP"
-        local badgewidth=running and math.min(math.max(1,free-2),
-            math.max(80,math.min(215,math.floor(free*.42)))) or 0
-        local badge_x=right-badgewidth-6
-        if running then
-            local name=snap.profile and snap.profile.name or "Brak terenu"
-            local earn=snap.profile and snap.profile.economy and snap.profile.economy.enabled
-            local stages={DARK_STOP="STOP · CIEMNO",DARK_RETREAT="ODWRÓT",INTERVENTION="ALARM",
-                REST_FATIGUE="SIŁY",RECOVERY="REGENERACJA",WAIT_VISIBILITY="WIDOCZNOŚĆ",
-                WAIT_ENTITIES="DANE",MANUAL_MOVE="RĘCZNIE",COOLDOWN="OCZEKIWANIE"}
-            local label=stages[st.phase] or st.paused and "PAUZA" or st.emergency and "ODWRÓT" or
-                st.phase=="COMBAT" and "WALKA" or st.economy and "HANDEL" or
-                st.phase=="LOOTING" and "ŁUPY" or "PATROL"
-            local tint=st.paused and P.yellow or st.emergency and P.rose or
-                st.phase=="COMBAT" and P.mint or P.lavender
-            local stagewidth=free>=295 and 77 or 0
-            if stagewidth>0 then
-                widget("stage",self.root,x,y+4,stagewidth,bh-8,
-                    "● "..label,tint,P.card,
-                    function() self:open("session") end,nil,"chip")
+        render_bar(w,tactical,st,ts,function(key,x,y,width,bh,html,menu,hint,style)
+            if width<1 or x<0 then return end
+            local action
+            if key=="pause" then
+                action=function() request(not st.started and "start" or st.paused and "wznow" or "pauza") end
+            elseif key=="stop" then
+                if style=="halt" then action=stop end
+            elseif menu then
+                action=function() self:open(menu) end
             end
-            local namechars=math.max(1,math.floor((badgewidth-77)/7))
-            local clipped=short(name,namechars)
-            local html="<font color='"..P.text.."'><b>"..esc(clipped).."</b></font>"
-                .."  <font face='Consolas' color='"..P.mint.."'>"..clock(st.elapsed).."</font>"
-                ..(earn and badgewidth>180 and " <font color='"..P.soft.."'>· zarobek</font>" or "")
-            widget("badge",self.root,badge_x,y,badgewidth,bh,"",tint,P.bg,
-                function() self:open("session") end,html,"nav")
-            self.badge=self.labels.badge.widget
-            self.stage_end=x+stagewidth+(stagewidth>0 and 5 or 0)
-        else
-            self.stage_end=x
-        end
-        if ts.on then
-            local thought_x=self.stage_end
-            local thought_end=running and badge_x-5 or right-6
-            local thought_width=math.max(0,thought_end-thought_x)
-            if thought_width>=50 then
-                local threat=ts.threat
-                local severe=threat and threat.level=="critical"
-                local warn=threat and threat.level=="warning"
-                local tint=severe and P.rose or warn and P.yellow or
-                    (ts.phase=="BLOKADA" or ts.phase=="BLOKADA GMCP") and P.yellow or P.mint
-                local detail=ts.detail or "Monitoruje druzyne"
-                local prefix=severe and "⚠ " or warn and "◷ " or ICON.shield.." "
-                local maxchars=math.max(1,math.floor((thought_width-14)/7))
-                local label=prefix..short(detail,maxchars-2)
-                widget("defense_thought",self.root,thought_x,y+4,thought_width,bh-8,
-                    label,tint,P.card,function() self:open("tactics") end,nil,"chip")
+            local selected=self.menu and (self.anchor==key or self.menu==key)
+            local bg=style=="halt" and "#D6979C" or style=="idle" and "#3B404A" or selected and P.raised or P.bg
+            local item=widget(key,self.root,x,y,width,bh,"",P.text,bg,action,html,style or "nav")
+            if item.hint~=hint then
+                if item.widget.setToolTip then item.widget:setToolTip(esc(hint)) end
+                if item.widget.setAccessibleName then item.widget:setAccessibleName(hint) end
+                item.hint=hint
             end
-        end
+        end)
         if self.menu then
+            local members=self.menu=="party" or self.menu=="member" or self.menu=="member_advanced"
+            local rows=members and tactics.rows() or {}
+            local simple=members or self.menu=="more" or self.menu=="tactics" or self.menu=="settings"
+            local snap=simple and {status=st} or patrol.snapshot()
             local items,title,note=items_for(snap,rows,ts)
             local catalog=self.menu=="allareas"
             local decorated=self.menu=="party" or self.menu=="member" or self.menu=="member_advanced"
@@ -6964,7 +7137,7 @@ function H.new(ctx,patrol,tactics,stop)
             for _,entry in ipairs(visible) do content_height=content_height+entry.height end
             local mh=math.max(1,math.min(fixed_height,header_height+content_height+
                 (#pages>1 and 30 or 0)+footer_height))
-            local anchor=self.labels[self.anchor or "party"]
+            local anchor=self.used[self.anchor] and self.labels[self.anchor] or self.used.more and self.labels.more
             local mx=math.max(8,math.min(anchor and anchor.x or 8,w-mw-8))
             if catalog and not self.catalog then
                 self.catalog=Geyser.Container:new({name=prefix.."catalog",x=0,y=0,width=mw,height=mh})
@@ -6990,7 +7163,7 @@ function H.new(ctx,patrol,tactics,stop)
             end
             local menu_meta={
                 party=ICON.party,member=ICON.member,member_advanced=ICON.sliders,
-                tactics=ICON.shield,
+                tactics=ICON.shield,more="⋯",
                 areas=ICON.area,allareas=ICON.map,settings=ICON.gear,
                 combat=ICON.attack,safety=ICON.safety,loot=ICON.loot,
                 trade=ICON.trade,profiles=ICON.map,session=ICON.session
@@ -7144,7 +7317,7 @@ function H.new(ctx,patrol,tactics,stop)
                 menu_widget("next",mw-39,yy+2,27,24,ICON.next,P.text,P.card,
                     function() self.page=math.min(#pages,self.page+1);self:render() end,nil,"button")
             end
-            if note~="" and mh>=header_height+footer_height then
+            if note~="" and mh>=yy+(#pages>1 and 30 or 0)+footer_height then
                 menu_widget("footer_line",10,mh-24,mw-20,1,"",P.line,P.line,nil,nil,"divider")
                 menu_widget("note",13,mh-22,mw-26,20,
                     short(note,math.max(1,math.floor((mw-36)/6.5))),
@@ -7160,13 +7333,17 @@ function H.new(ctx,patrol,tactics,stop)
                 if type(raiseWindow)=="function" then raiseWindow(prefix..key)
                 elseif type(label.raise)=="function" then label:raise() end
             end
-        else
+        elseif self.menu_rect then
             self.menu_rect=nil
             self.overlay:hide()
             if self.catalog then self.catalog:hide() end
         end
-        for key,item in pairs(self.labels) do if not self.used[key] and type(item.widget.hide)=="function" then item.widget:hide() end end
-        self.root:show()
+        for key,item in pairs(self.labels) do
+            if item.visible and not self.used[key] then
+                if type(item.widget.hide)=="function" then item.widget:hide() end
+                item.visible=false;item.fn=nil
+            end
+        end
     end
     function self:render()
         if self.destroyed or self.rendering then return end
@@ -7190,11 +7367,8 @@ function H.new(ctx,patrol,tactics,stop)
         if within(self.menu_rect) then return end
         -- Leave actual toolbar clicks to their own callbacks. Closing the
         -- active tab on mouse-down would otherwise reopen it on mouse-up.
-        for _,key in ipairs({"party","tactics","areas","settings",
-            "pause","stop","stage","defense_thought"}) do
-            local item=self.labels[key]
-            if item and self.used and self.used[key]
-                and within(item) then return end
+        for key,item in pairs(self.labels) do
+            if item.parent==self.root and key~="background" and item.visible and within(item) then return end
         end
         self.menu=nil
         self:render()
@@ -7262,6 +7436,7 @@ return function(module)
             end,
         })
         local base_status=patrol.status
+        local base_hud_status=patrol.hud_status
         local base_snapshot=patrol.snapshot
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
@@ -7276,31 +7451,36 @@ return function(module)
         })
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
-        local function tower_status()
+        local function apply_tower(s,for_hud)
             local t=tower.status()
-            if t.started or t.pending or (tower.in_tower() and not base_status().started) then return t end
-        end
-        patrol.status=function()
-            local s=base_status()
-            local t=tower_status()
-            if t then
+            if t.started or t.pending or (not s.started and tower.in_tower()) then
                 s.started=t.started or t.pending or false;s.paused=t.paused;s.phase=t.phase
                 if t.started or t.pending then s.defensive_only=t.defensive_only end
                 s.tower=true
                 s.reason=t.reason;s.economy=nil
+                if for_hud then
+                    s.elapsed=0;s.xp=0;s.selected="wieza"
+                    s.area_name="Wieza / poziom "..tostring(t.level or "?")
+                end
+                return t
             end
+        end
+        patrol.status=function()
+            local s=base_status()
+            apply_tower(s)
+            return s
+        end
+        patrol.hud_status=function()
+            local s=base_hud_status()
+            apply_tower(s,true)
             return s
         end
         patrol.snapshot=function()
             local snap=base_snapshot()
-            local t=tower_status()
+            local t=apply_tower(snap.status,true)
             if t then
-                snap.status=patrol.status()
-                snap.profile={name="Wieza / poziom "..tostring(t.level or "?"),partyAttack=t.partyAttack,
+                snap.profile={name=snap.status.area_name,partyAttack=t.partyAttack,
                     economy={enabled=false},route={},targets={},avoid={},loot={},rules={}}
-                snap.status.elapsed=0
-                snap.status.xp=0
-                snap.status.selected="wieza"
             end
             return snap
         end
@@ -7363,7 +7543,7 @@ return function(module)
             return base_request("pauza")
         end
         tactics=Tactics.new(ctx,Model,integration,patrol,changed,legacy_focus)
-        view=HUD.new(ctx,patrol,tactics,stop)
+        view=HUD.new(ctx,patrol,tactics,stop,module("hud_bar"))
         ctx:command{"exp taktyka",args="[on|off|status]",help="Taktyka drużyny",fn=function(arg)
             if arg=="on" then tactics.toggle(true)
             elseif arg=="off" or arg=="stop" then tactics.stop()

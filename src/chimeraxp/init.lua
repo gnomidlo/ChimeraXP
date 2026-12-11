@@ -46,6 +46,7 @@ return function(module)
             end,
         })
         local base_status=patrol.status
+        local base_hud_status=patrol.hud_status
         local base_snapshot=patrol.snapshot
         local base_request=patrol.request
         local base_issuing=patrol.issuing_attack_order
@@ -60,31 +61,36 @@ return function(module)
         })
         -- The tower and patrol share one ownership/status contract for Tacticus
         -- and HUD, but never run both movement planners simultaneously.
-        local function tower_status()
+        local function apply_tower(s,for_hud)
             local t=tower.status()
-            if t.started or t.pending or (tower.in_tower() and not base_status().started) then return t end
-        end
-        patrol.status=function()
-            local s=base_status()
-            local t=tower_status()
-            if t then
+            if t.started or t.pending or (not s.started and tower.in_tower()) then
                 s.started=t.started or t.pending or false;s.paused=t.paused;s.phase=t.phase
                 if t.started or t.pending then s.defensive_only=t.defensive_only end
                 s.tower=true
                 s.reason=t.reason;s.economy=nil
+                if for_hud then
+                    s.elapsed=0;s.xp=0;s.selected="wieza"
+                    s.area_name="Wieza / poziom "..tostring(t.level or "?")
+                end
+                return t
             end
+        end
+        patrol.status=function()
+            local s=base_status()
+            apply_tower(s)
+            return s
+        end
+        patrol.hud_status=function()
+            local s=base_hud_status()
+            apply_tower(s,true)
             return s
         end
         patrol.snapshot=function()
             local snap=base_snapshot()
-            local t=tower_status()
+            local t=apply_tower(snap.status,true)
             if t then
-                snap.status=patrol.status()
-                snap.profile={name="Wieza / poziom "..tostring(t.level or "?"),partyAttack=t.partyAttack,
+                snap.profile={name=snap.status.area_name,partyAttack=t.partyAttack,
                     economy={enabled=false},route={},targets={},avoid={},loot={},rules={}}
-                snap.status.elapsed=0
-                snap.status.xp=0
-                snap.status.selected="wieza"
             end
             return snap
         end
@@ -147,7 +153,7 @@ return function(module)
             return base_request("pauza")
         end
         tactics=Tactics.new(ctx,Model,integration,patrol,changed,legacy_focus)
-        view=HUD.new(ctx,patrol,tactics,stop)
+        view=HUD.new(ctx,patrol,tactics,stop,module("hud_bar"))
         ctx:command{"exp taktyka",args="[on|off|status]",help="Taktyka drużyny",fn=function(arg)
             if arg=="on" then tactics.toggle(true)
             elseif arg=="off" or arg=="stop" then tactics.stop()

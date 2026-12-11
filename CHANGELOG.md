@@ -1,3 +1,10 @@
+## 0.7.0-beta.53 — Górna belka wyprawy
+
+- Domyślna **Wyprawa** zajmuje 44 px. W **Ustawieniach** przełącznik **Belka taktyczna** włącza widok **Taktyczna** z drugim rzędem na informacje o ochronie (64 px). Profil zapamiętuje wybór.
+- Kliknięcie stanu lub zegara otwiera Sesję, nazwy terenu — Expowiska lub Wieżę, a napisu „Ochrona wł.” lub „Ochrona wył.” — Taktykę. W wąskim oknie menu **⋯** udostępnia ukryte skróty.
+- Alarm zajmuje miejsce zegara, a przyciski pauzy i Stop pozostają na swoich miejscach. Po zatrzymaniu patrolu nadal widać wybrany teren.
+- Przy zamkniętym menu zegar odświeża się bez kopiowania tras, dziennika i listy drużyny. Etykiety zachowują raz zarejestrowaną obsługę kliknięć.
+
 ## 0.7.0-beta.52 — Rozkazy i własne manewry niezależnie
 
 - Własne zasłony i wycofanie w szyku mogą być wysyłane bez oczekiwania na potwierdzenie rozkazów. Rozkazy nie czekają na wynik własnego manewru. Każdy kanał ma osobne potwierdzenie GMCP i nadal respektuje gotowość, role i ustawienia.
