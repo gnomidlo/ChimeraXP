@@ -8,6 +8,8 @@
 
 W profilu z zainstalowanym aktualizatorem wpisz `/exp aktualizuj`. Po pobraniu wydania wykonaj `/przeladuj` i sprawdź wersję przez `/exp status`.
 
+Aktualizator 1.2 pobiera manifest i plik z tego samego commita oraz sprawdza SHA-256 przed instalacją. Aby wymienić wcześniejszy aktualizator, usuń pakiet `ChimeraXP` w Menedżerze pakietów Mudleta i zaimportuj poniższy XML. Wtyczka i jej ustawienia w katalogu profilu zostają zachowane.
+
 Przy pierwszej instalacji w profilu z oficjalną Chimerą 5.x wpisz w Mudlecie:
 
 ```lua
@@ -17,6 +19,8 @@ lua installPackage("https://raw.githubusercontent.com/gnomidlo/ChimeraXP/main/pa
 ## Instalacja z ZIP-a
 
 Rozpakuj cały ZIP, uruchom `install.cmd` i wybierz katalog profilu Mudleta. Po instalacji wpisz `/przeladuj`. W `/exp status` sprawdź wersję. W profilu korzystającym z instancji zapisz schronienie poleceniem `/exp bezpieczna` w docelowym pokoju, aby przypisać konkretną instancję.
+
+Instalator Windows chroni nowszą wersję przed podmianą przez starszy ZIP. Jeśli chcesz świadomie przywrócić starsze wydanie, uruchom `install.cmd -AllowDowngrade` z rozpakowanego ZIP-a. Instalator zapisze kopię dotychczasowej wersji w `ChimeraXP/backups` w profilu Mudleta.
 
 ## Wieża — Kręgi Shoona (beta.42)
 
