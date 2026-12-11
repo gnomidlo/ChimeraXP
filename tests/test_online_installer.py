@@ -32,7 +32,7 @@ class OnlineInstallerTests(unittest.TestCase):
         code = scripts[0].findtext('script')
         self.assertIsNotNone(code)
         self.assertEqual(code.strip(), (ROOT / 'installer/mudlet_updater.lua').read_text('utf8').strip())
-        self.assertLess(len(xml), 15000)  # stable lightweight bootstrap, no embedded game code
+        self.assertLess(len(xml), 16000)  # bootstrap with SHA-256, no embedded game code
         self.assertNotIn('local payload = [==[', code)
         self.assertIn('sysDownloadDone', code)
         self.assertIn('sysDownloadError', code)
@@ -43,7 +43,8 @@ class OnlineInstallerTests(unittest.TestCase):
         src = (ROOT / 'installer/mudlet_updater.lua').read_text('utf8')
         self.assertNotIn('Authorization: token', src)
         self.assertNotIn('gh auth', src)
-        self.assertIn('https://raw.githubusercontent.com/gnomidlo/ChimeraXP/main/', src)
+        self.assertIn('https://api.github.com/repos/gnomidlo/ChimeraXP/git/ref/heads/main', src)
+        self.assertIn('https://raw.githubusercontent.com/gnomidlo/ChimeraXP/', src)
 
 
 if __name__ == '__main__':

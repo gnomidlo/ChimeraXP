@@ -5,12 +5,14 @@
 param(
     [ValidateSet('Local', 'GitHub')]
     [string]$Source = 'Local',
-    [string]$ProfileDir
+    [string]$ProfileDir,
+    [switch]$AllowDowngrade
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = 'gnomidlo/ChimeraXP'
 $branch = 'main'
+$commit = $null
 $onlyPluginFile = 'plugins/chimera_autoexp/init.lua'
 $marker = '-- Chimera AutoExp 5 / standalone plugin'
 
@@ -26,7 +28,7 @@ function Sha256([byte[]]$data) {
 function Get-PrivateFile([string]$path) {
     # 'gh' korzysta z indywidualnych uprawnien zalogowanego uzytkownika.
     # Nie zapisujemy, nie pobieramy ani nie przekazujemy tokenow GitHub.
-    $endpoint = "repos/$repo/contents/$path`?ref=$branch"
+    $endpoint = "repos/$repo/contents/$path`?ref=$commit"
     $contentLines = @(& gh api $endpoint --jq '.content' 2>$null)
     if ($LASTEXITCODE -ne 0 -or $contentLines.Count -eq 0) {
         throw "Nie mozna pobrac $path. Sprawdz dostep do $repo i gh auth login."
@@ -43,6 +45,27 @@ function Get-SourceFile([string]$path) {
         throw "Brak pliku $localPath. Uruchom instalator z rozpakowanego repozytorium lub uzyj -Source GitHub."
     }
     return [IO.File]::ReadAllBytes($localPath)
+}
+function Read-Version([string]$value) {
+    $parsed = [regex]::Match($value, '^(\d+\.\d+\.\d+)(?:-beta\.(\d+))?\z')
+    if (-not $parsed.Success) { throw "Niepoprawna wersja ChimeraXP: $value" }
+    return [pscustomobject]@{
+        Core = [version]$parsed.Groups[1].Value
+        Beta = if ($parsed.Groups[2].Success) { [long]$parsed.Groups[2].Value }
+    }
+}
+function Compare-Version($installed, $incoming) {
+    $core = $installed.Core.CompareTo($incoming.Core)
+    if ($core -ne 0) { return $core }
+    if ($null -eq $installed.Beta) { return [int]($null -ne $incoming.Beta) }
+    if ($null -eq $incoming.Beta) { return -1 }
+    return $installed.Beta.CompareTo($incoming.Beta)
+}
+function Get-PluginVersion([string]$code) {
+    if (-not $code.StartsWith($marker, [StringComparison]::Ordinal)) { return $null }
+    $found = [regex]::Match($code, '\bversion\s*=\s*"([^"]+)"')
+    if ($found.Success) { return $found.Groups[1].Value }
+    return $null
 }
 function Resolve-Profile([string]$explicit) {
     if (-not [string]::IsNullOrWhiteSpace($explicit)) {
@@ -82,6 +105,8 @@ function Resolve-Profile([string]$explicit) {
     return Resolve-Profile $typed
 }
 
+$lock = $null
+$locked = $false
 try {
     Say ("Instalacja zrodla: " + $Source)
     if ($Source -eq 'GitHub') {
@@ -90,6 +115,10 @@ try {
         }
         & gh auth status 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Brak autoryzacji GitHub. Uruchom: gh auth login' }
+        $commit = (& gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha' 2>$null) -join ''
+        if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[a-f0-9]{40}$') {
+            throw "Nie mozna ustalic commita wydania w $repo."
+        }
     }
     $manifestBytes = Get-SourceFile 'manifest.json'
     $manifest = [Text.Encoding]::UTF8.GetString($manifestBytes) | ConvertFrom-Json
@@ -104,43 +133,62 @@ try {
     $data = Get-SourceFile $onlyPluginFile
     if ((Sha256 $data) -cne [string]$file.sha256) { throw 'Blad integralnosci SHA-256. Instalacja przerwana.' }
     $text = [Text.Encoding]::UTF8.GetString($data)
-    if (-not $text.StartsWith($marker)) { throw 'Nie rozpoznano kodu wtyczki AutoExp 5.' }
+    $incomingVersion = Read-Version ([string]$manifest.version)
+    if ((Get-PluginVersion $text) -cne [string]$manifest.version) {
+        throw 'Kod wtyczki nie odpowiada wersji z manifestu.'
+    }
 
     $profile = Resolve-Profile $ProfileDir
+    $profileIdentity = $profile.TrimEnd([char[]]@('\', '/')).ToUpperInvariant()
+    $lockName = 'Local\ChimeraXP-' + (Sha256 ([Text.Encoding]::UTF8.GetBytes($profileIdentity)))
+    $lock = [Threading.Mutex]::new($false, $lockName)
+    try { $locked = $lock.WaitOne(0) }
+    catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw "Instalacja ChimeraXP juz trwa w profilu: $profile" }
     $pluginDir = Join-Path $profile 'chimera_wtyczki\chimera_autoexp'
     $target = Join-Path $pluginDir 'init.lua'
     $stateDir = Join-Path $profile 'ChimeraXP'
-    New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
-    New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
 
+    $updating = Test-Path -LiteralPath $target -PathType Leaf
     $unchanged = $false
-    if (Test-Path -LiteralPath $target -PathType Leaf) {
+    if ($updating) {
         $existing = [IO.File]::ReadAllBytes($target)
         $existingText = [Text.Encoding]::UTF8.GetString($existing)
-        if (-not $existingText.StartsWith($marker)) {
-            throw "Nie nadpisuje nieznanej wtyczki: $target"
+        $installedVersion = Get-PluginVersion $existingText
+        if (-not $installedVersion) {
+            throw "Nie rozpoznano istniejacej wtyczki: $target"
+        }
+        if ((Compare-Version (Read-Version $installedVersion) $incomingVersion) -gt 0 -and -not $AllowDowngrade) {
+            throw "Zainstalowana wersja $installedVersion jest nowsza niz $($manifest.version). Uzyj -AllowDowngrade, aby celowo wrocic do starszej wersji."
         }
         $unchanged = (Sha256 $existing) -ceq [string]$file.sha256
     }
+    New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
     if ($unchanged) {
         Say ("Wtyczka jest juz aktualna (" + $manifest.version + ").")
     } else {
         $temp = Join-Path $pluginDir ('init.lua.tmp-' + [guid]::NewGuid().ToString('N'))
-        [IO.File]::WriteAllBytes($temp, $data)
         $backup = $null
         try {
-            if (Test-Path -LiteralPath $target -PathType Leaf) {
+            [IO.File]::WriteAllBytes($temp, $data)
+            if ($updating) {
                 $backupDir = Join-Path $stateDir 'backups'
                 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
                 $backup = Join-Path $backupDir ('init-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N') + '.lua')
-                [IO.File]::Move($target, $backup)
+                [IO.File]::Replace($temp, $target, $backup)
+            } else {
+                [IO.File]::Move($temp, $target)
             }
-            [IO.File]::Move($temp, $target)
         } catch {
-            if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force }
             if ($backup -and (Test-Path -LiteralPath $backup -PathType Leaf) -and
-                -not (Test-Path -LiteralPath $target -PathType Leaf)) { [IO.File]::Move($backup, $target) }
+                -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+                try { [IO.File]::Move($backup, $target) }
+                catch { throw "Odzyskanie wtyczki nie powiodlo sie. Kopia zapasowa: $backup" }
+            }
             throw
+        } finally {
+            if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force }
         }
         Say ('Zainstalowano wersje ' + $manifest.version + '.')
         if ($backup) { Say ('Kopia poprzedniego kodu: ' + $backup) }
@@ -156,4 +204,7 @@ try {
 } catch {
     Write-Host ('[ChimeraXP] BLAD: ' + $_.Exception.Message) -ForegroundColor Red
     exit 1
+} finally {
+    if ($locked) { $lock.ReleaseMutex() }
+    if ($lock) { $lock.Dispose() }
 }

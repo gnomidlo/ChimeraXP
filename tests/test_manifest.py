@@ -28,7 +28,7 @@ class ReleaseIntegrity(unittest.TestCase):
         scripts = root.findall('.//Script')
         self.assertEqual(len(scripts), 1)
         self.assertEqual(scripts[0].findtext('script').strip(), src.strip())
-        self.assertLess(len(xml), 15000)
+        self.assertLess(len(xml), 16000)
         self.assertIn('sysDownloadDone', src)
         self.assertIn('sysDownloadError', src)
 

@@ -41,67 +41,125 @@ end
 local manifest = contents('manifest.json')
 local plugin = contents('plugins/chimera_autoexp/init.lua')
 local original_version=assert(manifest:match('"version"%s*:%s*"([^"]+)"'))
-local function upgrade()
-    local previous=assert(manifest:match('"version"%s*:%s*"([^"]+)"'))
-    local prefix,beta=assert(previous:match('^(.*%-beta%.)(%d+)$'))
-    local next_version=prefix..(tonumber(beta)+1)
-    local pattern=previous:gsub('([^%w])','%%%1')
-    manifest=manifest:gsub(pattern,next_version)
-    plugin=plugin:gsub('(version%s*=%s*")'..pattern,function(head) return head..next_version end,1)
+local release_hashes = {
+    '903093da0d2dd0cb40d00f14d09577705ee5aae344e1ac2f198f02cc4898b62b',
+    'b9881ff1a1f43df33dadd6382a3fe9a8e51145a80203d3022c7e810e4e50f5c8',
+}
+local branch = string.rep('a', 40)
+local function release(beta)
+    local version = '99.0.0-beta.' .. beta
+    local sha = assert(release_hashes[beta])
+    branch = string.rep(tostring(beta), 40)
+    manifest = string.format('{"name":"ChimeraXP","schema":1,"version":"%s","files":'
+        .. '[{"path":"plugins/chimera_autoexp/init.lua","sha256":"%s"}]}', version, sha)
+    plugin = '-- Chimera AutoExp 5 / standalone plugin\nreturn {version = "' .. version .. '"}\n-- '
+        .. string.char(195, 182) .. string.rep('x', 10000) .. '\n'
 end
 local missing=false
 local urls={}
+local commit
+local corrupt, defer = false, false
+local deferred
+local start_error
 downloadFile=function(destination,url)
     urls[#urls+1]=url
+    if start_error then return nil, 'cannot start' end
+    if defer then
+        deferred = destination
+        return true
+    end
     if missing then
         emit('sysDownloadError',"offline",destination,url)
         return true
     end
     local body
-    if url:find('manifest.json',1,true) then body=manifest
-    elseif url:find('plugins/chimera_autoexp/init.lua',1,true) then body=plugin
+    if url:find('/git/ref/heads/main?check=',1,true) then
+        commit, branch = branch, string.rep('b', 40)
+        body = '{"object":{"sha":"' .. commit .. '","type":"commit"}}'
+    elseif url:find('/' .. commit .. '/manifest.json',1,true) then body=manifest
+    elseif url:find('/' .. commit .. '/plugins/chimera_autoexp/init.lua',1,true) then
+        body = corrupt and plugin:gsub('xx', 'xy', 1) or plugin
     else error('Unexpected '.. url) end
     local f=assert(io.open(destination,'wb'));f:write(body);f:close()
     emit('sysDownloadDone',destination,#body,url)
     return true
 end
-tempTimer=function(_,fn) fn() end
+local timer, timer_id
+tempTimer = function(delay, fn)
+    if delay == 0 then return fn() end
+    timer, timer_id = fn, (timer_id or 0) + 1
+    return timer_id
+end
+killTimer = function(id)
+    if timer_id == id then timer = nil end
+end
 assert(loadfile('installer/mudlet_updater.lua'))()
 local target=dir..'/chimera_wtyczki/chimera_autoexp/init.lua'
 assert(contents(target)==plugin,'initial install must use public GitHub version')
-assert(#urls==2,'installer fetches manifest then plugin')
+assert(#urls==3,'installer fetches commit, manifest and plugin')
 local U=chimera_xp_updater
 assert(not U.busy,'download completes')
 assert(U:check(true),'manual update request starts')
 assert(contents(target)==plugin,'noop update retains current source')
-assert(#urls==3,'no need to redownload source when already on version')
+assert(#urls==5,'no need to redownload source when already on version')
 -- A newer public release must replace plugin with a backup.
-upgrade()
+release(1)
 assert(U:check(true),'new release download')
 assert(contents(target)==plugin,'updated source')
 local old=io.popen('find "'..dir..'/ChimeraXP/backups" -type f | head -1')
 local backup=old:read('*l');old:close()
 assert(backup and contents(backup):find('version = "'..original_version..'"',1,true),'backups work')
+local working = contents(target)
+release(2)
+corrupt = true
+local rename = os.rename
+os.rename = function()
+    error('a checksum failure must happen before renaming any file')
+end
+assert(U:check(true), 'corrupt update attempted')
+assert(not U.busy and logs[#logs]:find('SHA-256', 1, true), 'wrong hash is reported')
+assert(contents(target) == working, 'corrupt source preserves working plugin')
+corrupt = false
+os.rename = function(from, to)
+    if to == target and from:match('%-plugin%.tmp$') then return nil, 'simulated swap failure' end
+    return rename(from, to)
+end
+assert(U:check(true), 'update with a write failure attempted')
+os.rename = rename
+assert(not U.busy and logs[#logs]:find('Blad zapisu', 1, true))
+assert(contents(target) == working, 'failed swap restores working plugin')
 -- Network errors must not touch working code.
 missing=true
 assert(U:check(true),'offline check attempted')
-assert(contents(target)==plugin,'offline update must preserve installed source')
+assert(contents(target)==working,'offline update must preserve installed source')
+-- Another request and an unrelated download must not complete an active request.
+missing = false
+defer = true
+assert(U:check(true))
+assert(not U:check(true))
+emit('sysDownloadDone', deferred .. '.unrelated')
+assert(U.busy)
+assert(timer, 'active download starts a timeout')()
+assert(not U.busy and not timer and logs[#logs]:find('Przekroczono czas', 1, true))
+start_error = true
+assert(U:check(true), 'request after timeout attempted')
+assert(not U.busy and not timer and logs[#logs]:find('cannot start', 1, true))
+start_error = false
+defer = false
 -- Unknown file in the plugin location must not be overwritten.
 missing=false
 local f=assert(io.open(target,'wb'));f:write('-- foreign package, not AutoExp');f:close()
-upgrade()
 assert(U:check(true),'foreign target check attempted')
 assert(contents(target)=='-- foreign package, not AutoExp','foreign file must not be touched')
--- A cached main/manifest.json must never hide a freshly merged release.
--- Every online check needs a distinct URL even in the same second.
+-- Do not cache main between checks. Download files by the resolved commit.
 local previous = {}
 for _,url in ipairs(urls) do
-    if url:find("manifest.json",1,true) then
-        assert(url:find("manifest.json?check=",1,true), "manifest request needs cache busting")
-        assert(not previous[url], "every manifest fetch URL should be unique")
+    if url:find("/git/ref/heads/main",1,true) then
+        assert(url:find("?check=",1,true), "main ref request needs cache busting")
+        assert(not previous[url], "every ref fetch URL should be unique")
         previous[url] = true
     end
 end
-print('online-updater smoke tests PASS: initial install, noop, upgrade + backup, offline, foreign file',#urls)
+print('online-updater smoke tests PASS: pinned release, backup, checksum, rollback, offline, concurrent check, foreign file',#urls)
 os_execute('rm -rf "'..dir..'"')
 
