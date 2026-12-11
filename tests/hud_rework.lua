@@ -48,8 +48,10 @@ local function fixture(initial_border,configure)
             function w:hide() self.hidden=true end
             function w:delete() self.deleted=true end
             function w:setStyleSheet(css) self.css=css end
-            function w:echo(text) self.text=text end
-            function w:setClickCallback(fn) self.click=fn end
+            function w:setToolTip(text) self.tooltip=text end
+            function w:setAccessibleName(text) self.accessible=text end
+            function w:echo(text) self.text=text;self.echoes=(self.echoes or 0)+1 end
+            function w:setClickCallback(fn) self.click=fn;h.bindings=(h.bindings or 0)+1 end
             h.labels[w.name]=w;return w
         end},
     }
@@ -59,7 +61,35 @@ local function fixture(initial_border,configure)
 end
 local function visible_item(h,text)
     for _,item in pairs(h.api.hud.labels) do
-        if not item.widget.hidden and item.html:find(text,1,true) then return item end
+        if item.widget.parent~=h.api.hud.root and not item.widget.hidden
+            and item.html:find(text,1,true) then return item end
+    end
+end
+local function shown(h,key,text)
+    local w=h.api.hud.labels[key]
+    return w and not w.widget.hidden and (not text or w.html:find(text,1,true))
+end
+local function check_bar(h)
+    local hud=h.api.hud
+    local controls={}
+    for key,item in pairs(hud.labels) do
+        local w=item.widget
+        if w.parent==hud.root and not w.hidden and key~="background" then
+            assert(w.w>0 and w.h>0 and w.x>=0 and w.y>=0 and w.x+w.w<=h.width
+                and w.y+w.h<=hud.root.h,"bar clipping "..key.." at "..h.width)
+            for other,v in pairs(controls) do
+                assert(w.x+w.w<=v.x or v.x+v.w<=w.x or w.y+w.h<=v.y or v.y+v.h<=w.y,
+                    "overlap "..key.." / "..other.." at "..h.width)
+            end
+            controls[key]=w
+        end
+    end
+    assert(controls.stage and controls.pause and controls.stop,"state, pause and stop must stay visible")
+    if h.width<760 then
+        assert(controls.more and not controls.party and not controls.settings,"compact menu at "..h.width)
+    else
+        assert(controls.areas and controls.party and controls.tactics and controls.settings and not controls.more,
+            "desktop navigation at "..h.width)
     end
 end
 do
@@ -70,14 +100,19 @@ do
     end
     api.hud:open("settings");visible_item(h,"Walka i cele").widget.click()
     api.hud.labels.settings.widget.click();assert(not api.hud.menu,"parent tab closes an open submenu")
-    assert(api.hud.labels.areas.html:find("#C2CCDB",1,true),"stopped expedition has a grey indicator")
-    assert(api.hud.labels.tactics.html:find("#EFD8A6",1,true),"disabled protection has a yellow LED")
+    assert(shown(h,"stage","POSTÓJ") and shown(h,"areas","Jaskinie grimloków") and not shown(h,"badge"),
+        "idle state keeps the selected terrain and hides the clock")
+    assert(shown(h,"tactics","Ochrona wył.") and shown(h,"stop","Stop"))
+    local idle_stop=api.hud.labels.stop.css
+    local control=api.hud.labels.pause.widget
+    assert(control.accessible=="Rozpocznij" and api.hud.labels.settings.widget.tooltip=="Ustawienia")
     api.tactics.toggle(true)
-    assert(api.hud.labels.tactics.html:find("#A8DCC2",1,true),"enabled protection has a green LED")
+    assert(shown(h,"tactics","Ochrona wł."),"protection is independent of the current patrol")
     api.hud.labels.pause.widget.click();assert(api.status().started,"play starts the selected terrain")
-    assert(api.hud.labels.areas.html:find("#A8DCC2",1,true))
+    assert(shown(h,"stage","PATROL") and api.hud.labels.stop.css~=idle_stop and control.accessible=="Pauza")
     api.hud.labels.pause.widget.click();assert(api.status().paused)
-    assert(api.hud.labels.areas.html:find("#EFD8A6",1,true) and api.hud.labels.tactics.html:find("#A8DCC2",1,true),"patrol pause leaves protection green")
+    assert(shown(h,"stage","PAUZA") and shown(h,"tactics","Ochrona wł."),"patrol pause leaves protection enabled")
+    assert(control.accessible=="Wznów" and control.tooltip=="Wznów","icon hints follow the current action")
     assert(h.border==44 and #h.roots==2,"pause never adds a separate status strip")
     api.hud.labels.pause.widget.click();assert(not api.status().paused)
     api.hud:open("party")
@@ -155,10 +190,13 @@ do
     local h=fixture();local api=h.api
     assert(h.border==44 and api.hud.root.y==0 and not api.status().started,"bar starts at viewport top and reserves console space")
     assert(api.hud.labels.party.w<150 and api.hud.labels.areas.x+api.hud.labels.areas.w<450,"menus keep compact natural widths")
-    assert(api.hud.labels.pause.x>850,"controls stay at the right edge")
+    assert(api.hud.labels.pause.x>h.width-200 and api.hud.labels.stop.x>api.hud.labels.pause.x
+        and api.hud.labels.settings.x>api.hud.labels.stop.x,"controls stay at the right edge")
     assert(api.hud.labels.party.css:find("background:#151922",1,true),"idle menus share the bar background")
     local writes=h.border_writes;api.hud:render();assert(h.border_writes==writes,"unchanged border must not trigger resize loops")
-    api.hud:open("tactics");assert(api.hud.overlay.x==api.hud.labels.tactics.x,"dropdown anchors to its menu")
+    api.hud:open("tactics")
+    assert(api.hud.overlay.x==math.min(api.hud.labels.tactics.x,h.width-api.hud.overlay.w-8),
+        "right-aligned tactics menu stays inside the viewport")
     assert(not visible_item(h,"Wróć do drużyny"),"top-level tactics has no redundant navigation")
     assert(visible_item(h,"Automatyczna ochrona") and visible_item(h,"Ochrona innych graczy")
         and visible_item(h,"Wspólna zasłona drużyny") and visible_item(h,"Wycofanie za sojusznika")
@@ -188,11 +226,14 @@ do
     api.hud:open("party")
     assert(not visible_item(h,"Dodatkowe ustawienia drużyny"),"party no longer duplicates the tactics tab")
     for _,label in pairs(api.hud.labels) do
-        if not label.widget.hidden then assert(not label.html:find("%%"),"party list must not duplicate health") end
+        if label.widget.parent==api.hud.overlay and not label.widget.hidden then
+            local text=label.html:gsub("<[^>]*>","")
+            assert(not text:find("%%"),"party list must not duplicate health")
+        end
     end
     api.hud:open("settings")
     assert(not visible_item(h,"Większy pasek"),"obsolete large-bar control is removed")
-    assert(h.border==44,"Obsidian keeps the top bar at 44px")
+    assert(h.border==44 and visible_item(h,"Belka taktyczna"),"Wyprawa is the 44px default")
     assert(api.hud.labels.menu_bg.css:find("border-radius:10px",1,true),
         "all popup menus share a rounded Obsidian container")
     assert(api.hud.labels.header_icon and api.hud.labels.header_icon.html:find("⚙",1,true),
@@ -226,10 +267,11 @@ do
     assert(api.set_economy("alpha",true));assert(api.snapshot().profiles.beta.economy.enabled)
     api.request("start");h.advance(2.1)
     assert(api.status().started and api.status().elapsed==2)
-    assert(api.hud.labels.badge.html:find("Jaskinie grimloków",1,true))
-    assert(api.hud.labels.badge.html:find("00:00:02",1,true))
-    assert(api.hud.badge.parent==api.hud.root and h.border==44,"active label belongs to the bar without extra console space")
-    assert(api.hud.badge.x+api.hud.badge.w<api.hud.labels.pause.x,"run details sit beside the controls")
+    assert(shown(h,"areas","Jaskinie grimloków") and shown(h,"badge","00:00:02"))
+    local labels=api.hud.labels
+    assert(labels.badge.widget.parent==api.hud.root and h.border==44,"clock belongs to the bar without extra console space")
+    assert(labels.stage.x<labels.areas.x and labels.areas.x<labels.badge.x and labels.badge.x<labels.party.x,
+        "state, terrain and clock precede party and controls")
     assert(not api.set_economy("alpha",false),"active profile editing is guarded")
     api.request("pauza");local elapsed=api.status().elapsed;h.advance(3)
     assert(api.status().elapsed==elapsed,"paused time is excluded")
@@ -237,17 +279,14 @@ do
     assert(api.snapshot().profiles.beta.economy.enabled,"per-area switch must not affect another profile")
     api.request("wybierz","Las");assert(api.status().selected=="alpha","pause does not permit switching terrain")
     api.tactics.toggle(true);assert(api.tactics.status().on)
-    assert(api.hud.labels.defense_thought and not api.hud.labels.defense_thought.widget.hidden,
-        "enabled Defense shows its current reasoning in the existing top bar")
-    assert(api.hud.labels.defense_thought.x+api.hud.labels.defense_thought.w<=api.hud.labels.badge.x,
-        "Defense reasoning precedes the adjacent terrain/time chip")
-    assert(api.hud.labels.badge.x>api.hud.labels.areas.x+api.hud.labels.areas.w,
-        "terrain and elapsed time stay beside the control buttons")
+    assert(shown(h,"tactics","Ochrona wł.") and not shown(h,"defense_thought"),
+        "Wyprawa leaves detailed tactical messages in the tactics menu")
     h.commands["exp stop"]();assert(not api.status().started and api.tactics.status().on,
         "CLI /exp stop only stops the patrol, not active Obrona tactics")
     api.stop();assert(not api.status().started and api.tactics.status().on,
         "HUD/API STOP also keeps formation active")
-    assert(api.hud.badge.hidden,"run label disappears after STOP")
+    assert(not shown(h,"badge") and shown(h,"stage","POSTÓJ") and shown(h,"areas","Jaskinie grimloków"),
+        "STOP removes only the timer")
     api.request("wybierz","Las");assert(api.status().selected=="beta")
     api.request("start");assert(api.status().elapsed==0,"new expedition resets elapsed time")
     api.stop_all();h.dispose();assert(h.border==12,"original top margin restored on disposal")
@@ -263,17 +302,152 @@ do
     api.hud:visible(true);h.emit("sysWindowResizeEvent")
     assert((h.border_writes or 0)==writes,"show with sufficient foreign border never triggers native layout")
     assert(api.hud.root.y==0 and h.border==180,"show and resize preserve the absolute top anchor")
-    h.saved.profiles.alpha.name=string.rep("Żółć",40)
-    h.width=320;api.request("start");h.advance(2.1)
-    assert(api.hud.labels.badge.html:find("00:00:02",1,true),"long terrain names cannot truncate the clock")
-    for _,width in ipairs({320,500,700,1000}) do
-        h.width=width;h.emit("sysWindowResizeEvent")
-        local terrain=api.hud.labels.badge;local areas=api.hud.labels.areas
-        assert(terrain.x>=areas.x+areas.w and terrain.x+terrain.w<api.hud.labels.pause.x,"inline run details do not overlap menus or controls")
-        assert(terrain.y+terrain.h<=api.hud.root.h and h.border==180,"run details stay within the existing bar")
-    end
+    api.hud:open("settings");visible_item(h,"Belka taktyczna").widget.click()
+    assert(api.hud.root.h==64 and h.border==180,"tactical view does not shrink a larger existing margin")
     api.stop_all();h.dispose();assert(h.border==180 and (h.border_writes or 0)==writes,
         "unload never rewrites a sufficient existing border")
+end
+-- The two layouts use the same controls. Persist only the user's choice,
+-- never a transient change of width, pause state or menu.
+do
+    local h=fixture(50);local hud=h.api.hud
+    assert(hud.root.h==44 and h.border==50)
+    hud.labels.settings.widget.click();visible_item(h,"Belka taktyczna").widget.click()
+    assert(h.saved.hud.layout=="tactical" and h.border==64 and hud.root.h==64)
+    assert(shown(h,"tactics","Taktyka") and shown(h,"shield","Ochrona wył."))
+    if hud.menu then assert(hud.menu_rect.y>=64,"open menu follows the new bar height") end
+    hud:visible(false);assert(h.border==50,"hide restores the pre-existing margin")
+    hud:visible(true);assert(h.border==64 and hud.root.h==64)
+    local saved=h.saved.hud
+    h.dispose();assert(h.border==50)
+    h=fixture(50,function(h) h.saved.hud=saved end);hud=h.api.hud
+    assert(hud.root.h==64 and h.border==64,"layout survives a profile reload")
+    h.api.tactics.toggle(true)
+    assert(shown(h,"shield","Ochrona wł.") and shown(h,"defense_thought")
+        and hud.labels.defense_thought.y>=hud.labels.stage.y+hud.labels.stage.h,
+        "protection and reasoning have their own row")
+    hud.labels.settings.widget.click();visible_item(h,"Belka taktyczna").widget.click()
+    assert(h.saved.hud.layout=="expedition" and hud.root.h==44 and h.border==50)
+    assert(not shown(h,"shield") and not shown(h,"defense_thought") and shown(h,"tactics","Ochrona wł."))
+    assert(h.api.tactics.status().on and not h.api.status().started and #h.sent==0,
+        "layout changes must not affect patrol or protection or issue game commands")
+    h.dispose()
+end
+for _,layout in ipairs({"expedition","tactical"}) do
+    local h=fixture(nil,function(h)
+        h.saved.hud={layout=layout}
+        h.saved.profiles.alpha.name=string.rep("Żółć",40)
+    end)
+    local api=h.api;local hud=api.hud
+    api.tactics.toggle(true);api.request("start");h.advance(2.1)
+    for _,width in ipairs({1200,960,760,759,700,480,320,760,1000}) do
+        h.width=width;h.emit("sysWindowResizeEvent")
+        check_bar(h)
+        assert(h.border==(layout=="tactical" and 64 or 44) and h.saved.hud.layout==layout)
+        if width>=960 then
+            assert(shown(h,"badge","00:00:02"),"long terrain names cannot truncate the clock")
+        end
+    end
+    h.width=320;h.emit("sysWindowResizeEvent")
+    hud.labels.party.widget.click();assert(not hud.menu,"stale clicks on hidden controls are ignored")
+    for _,entry in ipairs({{"Drużyna","party"},{"Taktyka","tactics"},{"Expowiska","areas"},
+        {"Ustawienia","settings"},{"Sesja","session"}}) do
+        hud.labels.more.widget.click();assert(hud.menu=="more")
+        local item=assert(visible_item(h,entry[1]),entry[1])
+        item.widget.click();assert(hud.menu==entry[2],entry[1])
+        assert(hud.menu_rect.x>=0 and hud.menu_rect.x+hud.menu_rect.w<=h.width and hud.menu_rect.y>=h.border)
+        hud.labels.menu_close.widget.click()
+    end
+    hud.labels.pause.widget.click();assert(api.status().paused)
+    hud.labels.stop.widget.click();assert(not api.status().started and api.tactics.status().on)
+    assert(shown(h,"stage","POSTÓJ"));check_bar(h)
+    h.dispose()
+end
+-- Both planners can be retreating with no active emergency object.
+do
+    local h=fixture();local api=h.api
+    local status=api.hud_status
+    for _,case in ipairs({{"RETREAT","ODWRÓT"},{"RETREAT","ODWRÓT",true},
+        {"AVOID_ESCAPE","ODWRÓT"},{"EMERGENCY_RETREAT","ODWRÓT"},
+        {"ASCENDING","AWANS",true},{"WAIT_COMBAT","DANE",true},{"WAIT_HP","DANE"}}) do
+        api.hud_status=function()
+            local s=status()
+            s.started=true;s.phase=case[1];s.tower=case[3];s.emergency=nil
+            return s
+        end
+        api.hud:render()
+        assert(shown(h,"stage",case[2]),case[1].." should display "..case[2])
+    end
+    api.hud_status=status
+    h.dispose()
+end
+-- Feed a known tactical report to the real HUD. This isolates rendering
+-- from the decisions and cooldowns exercised by the Defense suites.
+do
+    local h=fixture(nil,function(h) h.width=1200 end)
+    local api=h.api;local hud=api.hud
+    api.request("start")
+    local before={}
+    for _,key in ipairs({"party","tactics","pause","stop","settings"}) do before[key]=hud.labels[key].x end
+    local status=api.tactics.status
+    local pending
+    api.tactics.status=function()
+        local s=status();s.on=true;s.pending=pending
+        s.threat={id="friend",name="Mira",hp=38,level="critical"}
+        s.detail="ALARM: Mira 38% HP; brak osłony — brak gotowych obrońców."
+        return s
+    end
+    hud:render();check_bar(h)
+    assert(shown(h,"alert","Mira") and shown(h,"alert","38%") and shown(h,"alert","brak osłony")
+        and not shown(h,"badge"),"critical alert replaces the clock")
+    for key,x in pairs(before) do assert(hud.labels[key].x==x,"alert displaced "..key) end
+    hud.labels.stage.widget.click();assert(hud.menu=="session","session remains accessible during an alarm")
+    hud.labels.menu_close.widget.click()
+    pending="cover";hud:render()
+    assert(shown(h,"alert","38%") and not shown(h,"alert","brak osłony"),
+        "do not infer lack of protection from low HP when cover is pending")
+    h.width=320;h.emit("sysWindowResizeEvent");check_bar(h)
+    assert(shown(h,"alert","38%"),"the smallest layout keeps critical health visible")
+    h.width=1200;h.emit("sysWindowResizeEvent")
+    api.tactics.status=status;hud:render()
+    assert(not shown(h,"alert") and shown(h,"badge","00:00:00"),"cleared danger restores the clock")
+    hud.labels.badge.widget.click();assert(hud.menu=="session")
+    h.dispose()
+end
+do
+    local h=fixture(nil,function(h) h.width=700 end)
+    local api=h.api
+    api.request("start")
+    h.emit("chimera.lamp.changed",{lit=false});h.advance(1.1)
+    assert(api.status().phase=="DARK_RETREAT")
+    assert(shown(h,"stage","ODWRÓT") and shown(h,"alert","Ciemność") and not shown(h,"badge"),
+        "compact retreat keeps the reason for the alarm")
+    check_bar(h)
+    api.hud.labels.stop.widget.click();assert(not api.status().started)
+    h.dispose()
+end
+-- A routine clock tick should have no reason to copy the catalog or rebuild
+-- team rows. Existing Geyser callbacks should survive a status change.
+do
+    local h=fixture();local api=h.api;local hud=api.hud
+    local snapshot,rows=api.snapshot,api.tactics.rows
+    local copies,rosters=0,0
+    api.snapshot=function() copies=copies+1;return snapshot() end
+    api.tactics.rows=function() rosters=rosters+1;return rows() end
+    local summary=api.hud_status()
+    assert(summary.area_name=="Jaskinie grimloków" and not summary.profiles and not summary.profile)
+    summary.area_name="corrupt"
+    assert(api.hud_status().area_name=="Jaskinie grimloków","the lightweight summary cannot mutate a terrain")
+    h.advance(3)
+    assert(copies==0 and rosters==0,"idle bar avoids catalog and roster copies")
+    hud.labels.pause.widget.click();h.advance(.1)
+    local echoes=hud.labels.badge.widget.echoes
+    local bindings=h.bindings
+    h.advance(2)
+    assert(hud.labels.badge.widget.echoes==echoes+2 and shown(h,"badge","00:00:02"))
+    assert(copies==0 and rosters==0 and h.bindings==bindings,"closed-menu clock uses lightweight status")
+    hud.labels.pause.widget.click();assert(api.status().paused,"cached play button now pauses")
+    h.dispose()
 end
 do
     local h=fixture();local api=h.api
@@ -356,6 +530,28 @@ do
     assert(api.tactics.rows()[1].max_load==math.max(0,load-1),"load slider decrements through tactics.configure")
     h.dispose()
 end
+-- Leave pagination clickable when a slider fills a short tactical panel.
+do
+    local h=fixture(nil,function(h) h.saved.hud={layout="tactical"} end)
+    local hud=h.api.hud
+    hud:open("party")
+    visible_item(h,"petone").widget.click()
+    visible_item(h,"Zaawansowane").widget.click()
+    assert(hud.menu=="member_advanced" and shown(h,"note"))
+    h.width,h.height=320,240;h.emit("sysWindowResizeEvent")
+    assert(shown(h,"next"))
+    hud.labels.next.widget.click()
+    assert(hud.page==2 and shown(h,"previous"))
+    local last=hud.labels.previous.y+hud.labels.previous.h
+    assert(last<=hud.menu_rect.h and hud.menu_rect.y+hud.menu_rect.h<=h.height)
+    for _,key in ipairs({"note","footer_line"}) do
+        assert(not shown(h,key) or hud.labels[key].y>=last,key.." overlaps pagination")
+    end
+    hud.labels.previous.widget.click();assert(hud.page==1)
+    h.height=700;h.emit("sysWindowResizeEvent")
+    assert(shown(h,"note"),"restore the hint when space is available")
+    h.dispose()
+end
 -- Same shared toggle in Tower, classic and manual mode.
 do
     local h=fixture();local api=h.api
@@ -397,6 +593,9 @@ do
     api.hud.labels.pause.widget.click()
     assert(api.tower.status().pending and h.sent[#h.sent]=="ob mozaike",
         "toolbar PLAY verifies the Tower entrance")
+    local summary=api.hud_status()
+    assert(summary.tower and summary.started and summary.selected=="wieza" and
+        summary.area_name==api.snapshot().profile.name,"pending Tower has the same owner in both HUD views")
     api.hud.labels.stop.widget.click()
     assert(not api.tower.status().pending and not api.status().started)
     reply()

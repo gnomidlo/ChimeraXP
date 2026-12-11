@@ -2,7 +2,7 @@
 
 # ChimeraXP — wyprawy, role drużyny i auto-zarobek
 
-**0.7.0-beta.42** dla Mudleta i oficjalnej Chimery **5.x**. Wspólny, zwięzły górny HUD łączy patrol ChimeraXP z przebudowaną taktyką wywodzącą się z Tacticus NG beta.15. Wizualnie uzupełnia ChimeraVIP; nie wymaga ChimeraVIP do działania.
+**0.7.0-beta.53** dla Mudleta i oficjalnej Chimery **5.x**. Górna belka łączy patrol ChimeraXP z taktyką wywodzącą się z Tacticus NG beta.15. Wtyczka współpracuje z ChimeraVIP i może działać samodzielnie.
 
 ## Aktualizacja przez Mudlet
 
@@ -50,7 +50,7 @@ W nowej Obronie wybierasz jedynie role **Obronca** (przejmuje napastnikow), **As
 
 Dawne role sa automatycznie migrowane; zadania nie sa ukrywane, tylko usuwane z zapisu. Stara Rezerwa jest domyslnie wylaczana. Profile NPC pamietamy przy jego kolejnym dolaczeniu, a po zmianie GMCP ID przywracamy wyłącznie przy jednoznacznej zgodnosci imienia i rodzaju postaci.
 
-Menu postaci ma cztery role na jednej stronie. Na pasku zielona dioda oznacza wlaczona Ochrone, zolta — wylaczona. Klikniecie w okno gry poza ramka zamyka rozwijane menu. **Automatyka nie jest domyslnie wlaczana po ponownym polaczeniu**, nawet jesli role zostaly zapisane.
+Menu postaci ma cztery role na jednej stronie. Stan ochrony odczytasz z napisu **Ochrona wł.** lub **Ochrona wył.** Kliknięcie w okno gry poza ramką zamyka rozwijane menu. **Automatyka pozostaje wyłączona po ponownym połączeniu**, nawet jeśli role zostały zapisane.
 
 ## Obrona — kiedy nic nie planuje (beta.32)
 
@@ -66,7 +66,7 @@ Jeżeli pierwszy pachołek pełni automatycznie zadanie ochrony lidera, stan zag
 - Ratunek ma pierwszeństwo przed zwykłym wyrównaniem obciążenia, ale ratownik nie może przekroczyć limitu napastników, spaść poniżej własnego progu HP ani być sam w stanie krytycznym.
 - Gdy prowadzimy drużynę, preferujemy zwykłe rozkazy `rozkaz ID zaslonic ciebie`, `rozkaz ID zaslonic CEL` oraz `rozkaz ID zaatakowac WROG` ze względu na premie bojowe. Zbiorowe rozkazy zachowują dotychczasowe warunki bezpieczeństwa. Bez przywództwa pachołki otrzymują natywne `parozkaz`. Odnowienie szyku dotyczy wykonawcy; bez komunikatu gotowości obowiązuje awaryjny lokalny odstęp 15 s. Potwierdzanie przez GMCP pozostaje niezależne od cooldownu.
 - 15 sekund odnowienia manewru dotyczy wyłącznie wykonawcy, a nie dowódcy wydającego rozkaz. Wcześniejszy komunikat gotowości kończy cooldown. Komendy ataku nie nakładają cooldownu osłon.
-- Po lewej stronie informacji o expowisku i czasie górny HUD pokazuje aktualny zamiar Obrony, włącznie z alarmem i wyjaśnieniem, dlaczego osłona nie jest bezpieczna.
+- Przy zagrożeniu alarm zajmuje miejsce zegara. Kliknij alarm dotyczący członka drużyny, aby otworzyć **Taktykę** i sprawdzić, co robi Ochrona.
 
 ## 0.7.0-beta.7 — szybsza koncentracja drużyny
 
@@ -91,21 +91,29 @@ Jeżeli pierwszy pachołek pełni automatycznie zadanie ochrony lidera, stan zag
 - Wznowienie wymaga nowego odczytu Vitals po odmowie oraz minimum 30% sił poza walką albo 10% w walce. Jest też minimalne 2 s oczekiwania; brak danych nie pozwala ruszyć. Próg jest oceniany ponownie przy zmianie walki.
 - Odmowa ze zmęczenia nie zużywa limitu niepotwierdzonych prób. Zachowujemy kierunek awaryjnego/handlowego kroku i cel zwykłego chodzika. STOP i pauza anulują oczekiwanie, a późniejsze GMCP nie uruchamia automatu.
 
-## Zwięzły interfejs
+## Górna belka
+
+Domyślny widok **Wyprawa** zajmuje jeden rząd (44 px).
 
 ```text
-[Drużyna i role ▾] [● Taktyka ▾] [● Expowiska ▾]    Jaskinie grimloków · 00:24:18 · Zarobek [Ⅱ] [■] [⚙]
+● PATROL   Jaskinie grimloków ▾   00:18:42      Drużyna ▾   Ochrona wł. ▾   Ⅱ   ■ Stop   ⚙
 ```
 
-- **Drużyna i role:** obecne jednostki, Tank / Off tank / Standard / Asekuracja / Support, udział w automatyce, efektywne progi, limit przeciwników i preferencja ochrony. Pachołki mają dodatkowo zadanie: automatyczne, ochrona, wsparcie lub rezerwa.
-- **Expowiska:** trzy najbliższe osiągalne tereny według mapy. Każdy zajmuje jeden wiersz z liczbą lokacji, kosztem dojścia i przełącznikiem zarobku. „Wszystkie expowiska…” otwiera osobne okno z pełną listą i stronami. Zmiana terenu wymaga STOP; zmianę auto-zarobku można wykonać także w pauzie.
-- **Stan wyprawy w pasku:** nazwa rzeczywiście aktywnego profilu i czas działania po prawej, obok sterowania, bez dodatkowego rzędu. Czas obejmuje patrol, walkę, regenerację i handel. Pauza zatrzymuje licznik, nowy start go zeruje. STOP chowa szczegóły wyprawy.
-- **Taktyka:** osobne włączenie AUTO, rozkazów graczom, rozkazów zbiorowych, masowej zasłony i wycofania w szyku. Ochrona reaguje na aktualne dane walki również podczas ruchu, handlu i pauzy.
-- **Ustawienia:** cele, unikane NPC, schronienie, progi powrotu, łupy, tempo handlu, mapowanie, import, sesja i komunikaty.
+Włącz **⚙ Ustawienia → Belka taktyczna**, aby przejść do widoku **Taktyczna** (64 px). Drugi rząd pokazuje stan ochrony i bieżącą decyzję, np. „Szyk bezpieczny”. Wyłączenie przełącznika przywraca widok Wyprawa. Mudlet zapamiętuje wybór w profilu.
 
-HP drużyny pozostaje w osobnym oknie Kondycji. Dolny pasek i docki ChimeraVIP nie są przebudowywane. Rozwinięcia mają strony dla dużych drużyn i list terenów. Tekstowe nazwy uzupełnia się w linii komend, bez wykonywania kodu Lua z nazw.
+| Kliknij | Co znajdziesz |
+|---|---|
+| Stan wyprawy lub zegar | **Sesja** pokazuje czas, zdobyte XP i ostatnie zdarzenia. W Wieży masz dostęp do jej statusu i punktów sesji. |
+| Nazwę terenu lub **Expowiska** | Trzy najbliższe osiągalne tereny, koszt dojścia i osobny przełącznik zarobku. „Wszystkie expowiska…” otwiera pełną listę. Zmiana terenu wymaga zatrzymania wyprawy. Zarobek możesz zmienić także w pauzie. W Kręgach Shoona przycisk otwiera menu **Wieża**. |
+| **Drużyna** | Skład, role, udział w automatyce, progi HP i limity przeciwników. |
+| **Ochrona wł.** / **Ochrona wył.** lub **Taktyka** | Ustawienia ochrony, wspólnego celu ataku, rozkazów, wycofania i doktryn. Samo otwarcie menu zachowuje stan ochrony. |
+| **⚙ Ustawienia** | Układ belki, cele, schronienie, progi powrotu, łupy, handel, mapowanie, import i komunikaty. |
 
-Ponowne kliknięcie zakładki zamyka jej menu. Kółka przy Taktyce i Expowiskach oznaczają: szare — wyłączone, żółte — pauza lub oczekiwanie taktyki na walkę, zielone — włączone. Play uruchamia wybrany teren, a po pauzie wznawia wyprawę.
+**▶** rozpoczyna lub wznawia wyprawę. **Ⅱ** wstrzymuje patrol i licznik czasu. **■ Stop** kończy wyprawę i pozostawia niezależną ochronę w dotychczasowym stanie. Na postoju widać wybrany teren, a zegar znika. Nowy start zeruje licznik.
+
+**Alarm** zastępuje zegar do ustąpienia zagrożenia. Podczas odwrotu w ciemności zobaczysz „ODWRÓT ⚠ Ciemność”. Przy zagrożeniu w drużynie belka może pokazać „⚠ Mira 38% · brak osłony”. Nadal możesz otworzyć sesję, klikając stan wyprawy. HP całej drużyny pozostaje w oknie Kondycji.
+
+W oknie węższym niż 760 px kliknij **⋯**, aby otworzyć Drużynę, Taktykę, Expowiska lub Wieżę, Ustawienia i Sesję. Belka skraca podpisy lub ukrywa część informacji, zachowując miejsce na sterowanie. Ponowne kliknięcie zakładki zamyka jej menu.
 
 ## Instalacja i aktualizacja
 
@@ -118,7 +126,7 @@ Przed migracją:
 1. Zatrzymaj `/exp stop` oraz `/tng off` i wykonaj kopię profilu Mudleta.
 2. Wyłącz stary instalator XML AutoExp. Wyłącz oddzielną wtyczkę Tacticus NG, przenosząc jej katalog poza `chimera_wtyczki`; pozostaw zapisane ustawienia. Samo zamknięcie okna nie wyłącza wtyczki.
 3. Zainstaluj ChimeraXP powyższą komendą lub lokalnym instalatorem i wykonaj `/przeladuj`.
-4. Sprawdź role w Drużyna i role, profil terenu, schronienie i ustawienia handlu. Dopiero potem włącz wybrane automaty.
+4. Sprawdź role w menu **Drużyna**, profil terenu, schronienie i ustawienia handlu. Dopiero potem włącz wybrane automaty.
 
 Nie usuwamy automatycznie obcych katalogów ani poprzednich ustawień. Aktywny stary Tacticus blokuje uruchomienie nowej automatyki. Ustawienia Tacticus NG są kopiowane do konfiguracji ChimeraXP tylko przy pierwszym uruchomieniu, jeżeli oficjalny magazyn udostępnia poprzedni zapis. Stan AUTO nie jest importowany.
 
@@ -128,11 +136,11 @@ Nie usuwamy automatycznie obcych katalogów ani poprzednich ustawień. Aktywny s
 |---|---|
 | `/exp` | Expowiska w rozwijanym HUD-zie; panel tekstowy bez Geyser |
 | `/exp start`, `/exp pauza`, `/exp wznow` | Sterowanie wyprawą |
-| `/exp stop` | Zatrzymanie patrolu i zintegrowanej taktyki |
+| `/exp stop` | Zatrzymanie wyprawy lub anulowanie weryfikacji wejścia do Wieży. Ochrona działa niezależnie. |
 | `/exp taktyka on`, `/exp taktyka off` | Osobne sterowanie taktyką; również podczas gry ręcznej |
 | `/exp rola ID tank` | Rola obecnej jednostki; również `offtank`, `standard`, `asekuracja`, `support` |
 | `/exp hud on`, `/exp hud off` | Widoczność paska; ukrycie nie zatrzymuje automatyki |
-| `/exp hud diagnoza` | Wymiary obszaru gry i górnego marginesu; bez zmiany ustawień natywnego paska Mudlet |
+| `/exp hud diagnoza` | Wybrany układ i wysokość belki, wymiary obszaru gry oraz górnego marginesu |
 | `/exp okno reset` | Przywrócenie HUD-u i menu expowisk |
 | `/exp status`, `/exp log`, `/exp glosnosc quiet` | Stan, historia i poziom komunikatów |
 | `/exp mapuj NAZWA`, ponownie `/exp mapuj NAZWA` | Rozpoczęcie/zakończenie zapisu trasy terenu |
@@ -171,7 +179,7 @@ Pachołki z zadaniem Automatycznie wyrównują swój cel do aktualnego wrogiego 
 
 Przed startem i wznowieniem oraz podczas ewaluacji patrolu sprawdzane są znane konflikty: stary Tacticus, oficjalny bot, autopościg, autowsparcie, hooki przed/po ruchu i po walce. Zbieranie oficjalne blokuje profil, który sam zbiera łupy w trybie zarobkowym. Ustawień oficjalnej paczki nie przełączamy potajemnie.
 
-STOP obejmuje wykonawców ChimeraXP i jego ruch. Nie cofa polecenia już wysłanego do serwera ani nie zatrzymuje dowolnego obcego skryptu lub serwerowej automatyki. Przy konflikcie właścicieli górnego marginesu HUD oddaje przestrzeń, pauzuje patrol i wyłącza taktykę; nie zeruje marginesu innego dodatku.
+Przycisk **Stop** zatrzymuje wyprawę i jej ruch. Nie cofa polecenia już wysłanego do serwera ani nie zatrzymuje obcego skryptu lub serwerowej automatyki. Przy konflikcie właścicieli górnego marginesu HUD oddaje przestrzeń, pauzuje patrol, wyłącza taktykę i zachowuje margines innego dodatku.
 
 **Zbieranie łupów:** po policzeniu ciał automat wysyła kolejno `wez KATEGORIA` dla całej listy łupów (podnoszenie z ziemi), następnie zbiera z ponumerowanych ciał. Przy zerowej liczbie ciał pozostaje samo podnoszenie z ziemi. Cała lista poleceń zbierania z ziemi i ciał oraz odkładania uszkodzonych przedmiotów jest wysyłana od razu, kolejno przez `ctx:send`, bez przerw na każde polecenie. Zachowujemy pojedyncze okno synchronizacji obciążenia przed ruchem lub handlem. Walka i alarm HP nadal mają pierwszeństwo, ale komend już przekazanych serwerowi nie można cofnąć. Tempo handlu dotyczy sprzedaży i banku, nie zbierania.
 

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.7.0-beta.52'
-MODULES = ['safety', 'engine', 'tower_loot', 'tower', 'tactics_model', 'integration', 'tactics', 'hud', 'init']
+VERSION = '0.7.0-beta.53'
+MODULES = ['safety', 'engine', 'tower_loot', 'tower', 'tactics_model', 'integration', 'tactics', 'hud_bar', 'hud', 'init']
 
 
 def build(check=False):

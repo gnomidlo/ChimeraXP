@@ -88,7 +88,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.52",
+    version = "0.7.0-beta.53",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -2258,7 +2258,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.52 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.53 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2385,7 +2385,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.52"},
+                {"Wersja", "0.7.0-beta.53"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -3221,6 +3221,13 @@ return {
         end
         return {
             status=status,
+            -- The collapsed HUD refreshes every second. Expose only the name,
+            -- never the mutable profile, its route or the full area catalog.
+            hud_status=function()
+                local s,p=status(),profile()
+                s.area_name=p and p.name
+                return s
+            end,
             issuing_attack_order=function() return safety.ordering==true or safety.attacking==true end,
             party_attack_enabled=function()
                 if hooks.party_attack_enabled then return hooks.party_attack_enabled() end

@@ -10,16 +10,19 @@ Wydanie przenosi sprawdzany wcześniej patrol do osobnego modułu, łączy go z 
 | `tactics_model` | Czysta normalizacja i propozycje manewrów; pochodzenie: Tacticus NG beta.15 |
 | `tactics` | Zgoda AUTO, kanały, świeżość danych, pojedyncza próba, potwierdzenia i ręczne przejęcie |
 | `integration` | Odczyt znanych konfliktów z oficjalnej paczki i starych dodatków |
-| `hud` | Górny pasek, menu i mała etykieta aktywnego terenu; bez HP drużyny |
+| `hud` | Etykiety Geyser, menu, obsługa kliknięć, zapis układu i rezerwacja marginesu konsoli |
+| `hud_bar` | Rozmieszczenie przycisków, stan wyprawy, alarmy i drugi rząd taktyczny |
 | `init` | Złożenie modułów i wspólne punkty sterowania |
 
 `build.py` tworzy samowystarczalną wtyczkę dla istniejącego instalatora jednoplikowego. Cache modułów dotyczy wyłącznie pojedynczego załadowania wygenerowanego pliku; ponowne załadowanie nie używa starego `require` cache.
 
 ## Przepływ
 
-HUD jest zakotwiczony przy `y=0` głównego obszaru Mudleta. Górny margines służy wyłącznie do rezerwowania miejsca dla konsoli: większa z wartości poprzedniego marginesu i wysokości paska (44 px, opcjonalnie 52 px). Nazwa terenu i zegar znajdują się w tym samym rzędzie po prawej, obok sterowania; nie dodają marginesu. Przy małej szerokości skracamy podpisy zakładek i nazwę terenu, zachowując zegar. Menu mają zwarte szerokości i własne punkty zakotwiczenia. Powtórne kliknięcie zakładki zamyka również jej otwarte podmenu.
+W wersji 0.7.0-beta.53 HUD jest zakotwiczony przy `y=0` głównego obszaru Mudleta. Domyślna **Wyprawa** ma 44 px. Przełącznik **Ustawienia → Belka taktyczna** włącza drugi rząd z ochroną i bieżącą decyzją, zwiększając wysokość do 64 px. Profil przechowuje wybór w `hud.layout` jako `expedition` lub `tactical`. HUD rezerwuje dla konsoli większą z dwóch wartości — zastany margines lub wysokość belki. Polecenie `/exp hud diagnoza` pokazuje układ, wysokość i marginesy.
 
-Kółka przy Taktyce i Expowiskach oznaczają wyłączenie (szare), pauzę (żółte) i włączenie (zielone). Taktyka oczekująca na walkę podczas wyprawy również jest oznaczona na żółto. Szczegółowy powód pozostaje w menu Taktyka.
+Stan wyprawy i zegar otwierają Sesję, nazwa terenu otwiera Expowiska lub Wieżę, a stan ochrony otwiera Taktykę. Alarm zastępuje zegar. Przyciski pauzy i Stop zachowują pozycję. Poniżej 760 px menu **⋯** zapewnia dostęp także do skrótów ukrytych z powodu braku miejsca.
+
+Przy zamkniętym menu HUD pobiera `patrol.hud_status()` i `tactics.status()`. Dzięki temu kolejne sekundy zegara nie wymagają kopiowania tras i dziennika ani tworzenia wierszy drużyny. Każda etykieta Geyser ma jeden zarejestrowany callback, który wywołuje bieżącą akcję widocznego elementu. Zmiana strony menu może więc przypisać istniejącej etykiecie inną funkcję.
 
 Menu Expowiska pobiera przez `nearest_profiles(3)` trzy najbliższe osiągalne profile. Koszt to najkrótsze dojście do dowolnej znanej lokacji trasy według `walker.cost`, bez poruszania postacią. Nieznane i nieosiągalne tereny pozostają dostępne w osobnym oknie pełnej listy, posortowanym po nazwie i podzielonym na strony. Odległości buforujemy do zmiany lokacji lub ponownego otwarcia zakładki. Jeden wiersz obejmuje wybór terenu, liczbę lokacji, odległość i oddzielnie klikalny przełącznik zarobku; wybranie terenu nie uruchamia automatyki.
 
@@ -38,7 +41,7 @@ Po zakończeniu walki brak przeciwnika nie dowodzi pozostawienia ciała. W trybi
 - `snapshot()` zwraca kopię profili, wybranego profilu, sesji i logu. Widok nie otrzymuje mutowalnych tabel silnika.
 - `request(name, arg)` wywołuje zarejestrowaną operację patrolu i respektuje jej walidację; stare aliasy pozostają obsługiwane.
 - `set_economy(key, enabled)` zmienia tylko dany profil, gdy wyprawa jest zatrzymana lub w pauzie.
-- `stop_all()` zatrzymuje patrol i zintegrowaną taktykę; `/exp stop` ma ten sam zakres.
+- Przycisk **Stop** i `/exp stop` zatrzymują wyprawę, zachowując stan ochrony. `stop_all()` dodatkowo wyłącza taktykę.
 - Rola jest przypisana do ID, nazwy i typu. Callback GUI przekazuje oczekiwaną tożsamość; zmiana jednostki pod ID nie dziedziczy kliknięcia starego wiersza.
 - Ustawienia `profiles`, `selected`, `verbosity` pozostają w przestrzeni `autoexp`. Role i opcje znajdują się w `autoexp:tactics`, wygląd w `autoexp:hud`.
 - Przy pierwszym uruchomieniu dostępna konfiguracja `tacticus_ng:config` jest normalizowana i kopiowana do nowej przestrzeni. Stan AUTO oraz pending/cooldowny nie są importowane. Zachowany stary zapis pozwala na ręczny powrót do wcześniejszej wtyczki.
