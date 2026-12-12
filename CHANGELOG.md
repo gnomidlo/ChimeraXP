@@ -1,3 +1,10 @@
+## 0.7.0-beta.54 — Dowódca
+
+- Faza i czas mają stałe miejsce po lewej. W Wieży widać numer piętra. Alarmy HP i komunikaty odwrotu pojawiają się pod nazwą terenu, bez przesuwania zegara, Pauzy i Stopu.
+- **Drużyna** służy do ustawiania postaci i ról. **Taktyka** zawiera osiem opcji globalnych. Kolor i zaznaczenie tarczy wskazują stan ochrony. Pozostałe ustawienia są pod **⋯**.
+- Obie wysokości belki zachowują dwa wiersze. Wąskie okna mają osobny rząd przycisków. Skrócone ostrzeżenie HP zachowuje procent zdrowia.
+- Testy obejmują zmianę faz w jednym oknie, długie nazwy, klikanie ostrzeżeń, każdy przełącznik Taktyki oraz układ po zmianie rozmiaru okna i przeładowaniu profilu.
+
 ## 0.7.0-beta.53 — Górna belka wyprawy
 
 - Domyślna **Wyprawa** zajmuje 44 px. W **Ustawieniach** przełącznik **Belka taktyczna** włącza widok **Taktyczna** z drugim rzędem na informacje o ochronie (64 px). Profil zapamiętuje wybór.

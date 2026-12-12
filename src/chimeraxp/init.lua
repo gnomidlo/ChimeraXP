@@ -70,6 +70,7 @@ return function(module)
                 s.reason=t.reason;s.economy=nil
                 if for_hud then
                     s.elapsed=0;s.xp=0;s.selected="wieza"
+                    s.floor=t.level;s.searching=t.searching
                     s.area_name="Wieza / poziom "..tostring(t.level or "?")
                 end
                 return t

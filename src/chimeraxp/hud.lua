@@ -1,8 +1,8 @@
--- Compact ChimeraVIP-style top bar. Party health belongs to Kondycje.
+-- Dowódca. Full party health belongs to Kondycje.
 local H={}
 -- Obsidian: single palette and explicit control styles shared by every menu.
--- Icons are Unicode glyphs rendered by Qt, not downloaded images or font files.
-local P={bg="#151922",panel="#1D2430",card="#222B39",raised="#303B4C",line="#343E50",
+-- Menu glyphs and local inline icons need no external files.
+local P={bg="#1C2330",panel="#202837",card="#222B39",raised="#303B4C",line="#343E50",
     text="#F4F6FA",muted="#C2CCDB",soft="#AEBBD0",mint="#A8DCC2",
     lavender="#C7B9E8",rose="#F0A8B8",yellow="#EFD8A6",green="#315746"}
 local ICON={party="☷",shield="◇",attack="⚔",area="⌖",gear="⚙",close="×",
@@ -14,7 +14,8 @@ local STYLES={
     base={radius=6,pad=2,font=9},
     bar={radius=0,pad=0,font=10},
     nav={radius=5,pad=0,hover=P.raised},
-    halt={radius=5,pad=0,hover="#E8A6A9"},
+    left={radius=4,pad=0,hover="#273243"},
+    halt={radius=5,pad=0,hover="#603947"},
     idle={radius=5,pad=0},
     panel={radius=10,pad=0,border=P.line},
     title={radius=0,pad=0,font=10,bold=true},
@@ -26,7 +27,7 @@ local STYLES={
     detail={radius=0,pad=1,font=9},
     icon={radius=7,pad=0,font=11,bold=true},
     chip={radius=7,pad=1,font=8,bold=true},
-    -- Toggles use the same lightweight status-chip component as the rest of the HUD.
+    marker={radius=0,pad=0,font=9},
     ["slider-track"]={radius=5,pad=0},
     ["slider-hit"]={radius=0,pad=0},
     ["slider-thumb"]={radius=8,pad=0,border="#DFFBE9"},
@@ -60,9 +61,10 @@ function H.new(ctx,patrol,tactics,stop,bar)
     ctx.state.hud_generation=(ctx.state.hud_generation or 0)+1
     local prefix="chimeraxp."..ctx.state.hud_generation.."."
     settings.large=nil
-    local tactical=settings.layout=="tactical"
-    local height=tactical and 64 or 44
-    local render_bar=bar(P,esc,short,clock)
+    -- Preserve an explicitly chosen 44 px profile, with the same two lines.
+    local compact=settings.layout=="expedition" or settings.layout=="compact"
+    local render_bar,measure,icon=bar(P,esc,short,clock)
+    local height=compact and 44 or 64
     local before,owned
     local function available() return type(Geyser)=="table" and type(Geyser.Container)=="table" and type(Geyser.Label)=="table" end
     local function screen()
@@ -84,12 +86,12 @@ function H.new(ctx,patrol,tactics,stop,bar)
         end
     end
     local function save() settings.visible=self.shown;ctx:save("hud",settings) end
-    local function widget(key,parent,x,y,w,h,text,tint,background,fn,html_override,style)
+    local function widget(key,parent,x,y,w,h,text,tint,background,fn,html_override,style,hint)
         local item=self.labels[key]
         local name=prefix..key
         if not item then
             local opts={name=name,x=x,y=y,width=w,height=h}
-            if parent==self.root then opts.format="c" end
+            if (parent==self.root and style~="left") or style=="marker" then opts.format="c" end
             item={widget=Geyser.Label:new(opts,parent),parent=parent}
             self.labels[key]=item;self.widgets[#self.widgets+1]=key
             -- Bind native callbacks once. Menu row slots change purpose
@@ -117,6 +119,11 @@ function H.new(ctx,patrol,tactics,stop,bar)
         local html=html_override or "<font color='"..(tint or P.text).."'>"..esc(text).."</font>"
         if item.css~=css then item.widget:setStyleSheet(css);item.css=css end
         if item.html~=html then item.widget:echo(html);item.html=html end
+        if item.hint~=hint then
+            if item.widget.setToolTip then item.widget:setToolTip(esc(hint)) end
+            if item.widget.setAccessibleName then item.widget:setAccessibleName(hint or "") end
+            item.hint=hint
+        end
         item.fn=fn
         if not item.visible and type(item.widget.show)=="function" then item.widget:show() end
         item.visible=true
@@ -148,13 +155,13 @@ function H.new(ctx,patrol,tactics,stop,bar)
             {"Margines przed HUD",before and (tostring(before).." px") or "-"},
             {"Margines zarezerwowany przez HUD",owned and (tostring(owned).." px") or "-"},
             {"Wysokość HUD",tostring(height).." px"},
-            {"Układ",tactical and "Taktyczna" or "Wyprawa"},
+            {"Układ",compact and "Dowódca · kompaktowy" or "Dowódca"},
             {"HUD",self.shown and "WŁ." or "WYŁ."},
             {"Pasek narzędzi Mudlet","Natywny; ChimeraXP nie zmienia rozmiaru ikon."}
         })
     end
     local function find_row(rows,id) for _,r in ipairs(rows) do if r.id==id then return r end end end
-    local function items_for(snap,rows,ts)
+    local function items_for(snap,rows,ts,tight)
         local items={};local title="ChimeraXP";local note=""
         local function add(text,fn,tint,kind,extra)
             local item={text=text,fn=fn,tint=tint,kind=kind}
@@ -180,19 +187,14 @@ function H.new(ctx,patrol,tactics,stop,bar)
         end
         if self.menu=="more" then
             title="Więcej"
-            for _,entry in ipairs({{"party","Drużyna",ICON.party},{"tactics","Taktyka",ICON.shield},
-                {"areas",st.tower and "Wieża" or "Expowiska",ICON.area},{"settings","Ustawienia",ICON.gear},
-                {"session","Sesja",ICON.session}}) do
+            for _,entry in ipairs({{"areas",st.tower and "Wieża" or "Expowiska",ICON.area},
+                {"session","Sesja",ICON.session},{"settings","Ustawienia",ICON.gear},
+                {"party","Drużyna",ICON.party},{"tactics","Taktyka",ICON.shield}}) do
                 local key=entry[1]
                 add(entry[2],function() self:open(key) end,P.text,"action",{icon=entry[3]})
             end
         elseif self.menu=="party" then
             title="Drużyna"
-            toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
-                "Zasłania zagrożonych członków drużyny",ICON.shield)
-            toggle("Wspólny cel ataku",ts.party_attack,
-                function() tactics.option("party_attack",not ts.party_attack) end,
-                "Globalny cel drużyny, także bez expienia",ICON.attack)
             add("CZŁONKOWIE DRUŻYNY",nil,P.lavender,"section")
             for _,r in ipairs(rows) do
                 local id=r.id
@@ -204,6 +206,7 @@ function H.new(ctx,patrol,tactics,stop,bar)
                     {role=role,active=r.enabled,cooldown=r.cooldown or 0,portrait=icon})
             end
             if #rows==0 then add("Oczekiwanie na aktualny skład GMCP.",nil,P.yellow) end
+            add("Taktyka drużyny",function() self:open("tactics") end,P.mint,"action",{icon=ICON.shield})
             note=""
         elseif self.menu=="member" then
             title=(selected and selected.name or "Postać").." · rola"
@@ -254,26 +257,21 @@ function H.new(ctx,patrol,tactics,stop,bar)
             note="Progi dotyczą manewrów taktycznych, nie poziomu HP na HUD."
         elseif self.menu=="tactics" then
             title="Taktyka drużyny"
-            toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,
-                nil,ICON.shield)
-            toggle("Wspólny cel ataku",ts.party_attack,function() tactics.option("party_attack",not ts.party_attack) end,
-                nil,ICON.attack)
-            for _,entry in ipairs({{"team_orders","Ochrona innych graczy"},
-                {"team_broadcast","Wspólna zasłona drużyny"},
-                {"retreat","Wycofanie za sojusznika"},
-                {"mass","Zasłona kilku wrogów"}}) do
-                local key=entry[1]
-                toggle(entry[2],ts[key],function() tactics.option(key,not ts[key]) end,
-                    nil,key=="team_orders" and ICON.party or key=="team_broadcast" and ICON.shield
-                        or key=="retreat" and ICON.back or ICON.safety)
+            toggle("Automatyczna ochrona",ts.on,function() tactics.toggle(not ts.on) end,nil,"safe")
+            local function option(key,label,symbol,hint)
+                toggle(label,ts[key],function() tactics.option(key,not ts[key]) end,hint,symbol)
             end
-            local doctrine_label="Doktryny"
-            if ts.doctrines then doctrine_label=doctrine_label.." · "..(ts.doctrine or "nieznana") end
-            toggle(doctrine_label,ts.doctrines,function() tactics.option("doctrines",not ts.doctrines) end,
-                ts.doctrines and ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP",ICON.star)
-            toggle("Dołączanie do walki",ts.join_combat,function() tactics.option("join_combat",not ts.join_combat) end,
-                nil,ICON.attack)
-            note=ts.on and ts.detail or ("Stan: "..ts.phase.." · Ustawienia globalne.")
+            if not tight then add("OBRONA I MANEWRY",nil,P.lavender,"section") end
+            option("team_orders","Ochrona innych graczy","party")
+            option("team_broadcast","Wspólna zasłona drużyny","shield")
+            option("mass","Zasłona kilku wrogów","mass")
+            option("retreat","Wycofanie za sojusznika","back","Manewr w szyku, niezależny od powrotu do schronienia.")
+            if not tight then add("WALKA",nil,P.lavender,"section") end
+            option("party_attack","Wspólny cel ataku","target")
+            option("join_combat","Dołączanie do walki","join")
+            local doctrine=ts.doctrines and " · "..(ts.doctrine or "nieznana") or ""
+            option("doctrines","Doktryny"..doctrine,"star",ts.doctrine_detail or "Przetrwania <60%, Wojny od 85% HP")
+            note=ts.on and ts.detail or "Ochrona wyłączona. Role znajdziesz w Drużynie."
         elseif self.menu=="areas" or self.menu=="allareas" then
             local all=self.menu=="allareas"
             title=all and "Wszystkie expowiska" or "Najbliższe expowiska"
@@ -316,12 +314,11 @@ function H.new(ctx,patrol,tactics,stop,bar)
             note="Kliknij teren, aby wybrać. Zarobek przełączysz obok nazwy."
         elseif self.menu=="settings" then
             title="Ustawienia ChimeraXP"
-            toggle("Belka taktyczna",tactical,function()
-                tactical=not tactical
-                height=tactical and 64 or 44
-                settings.layout=tactical and "tactical" or "expedition"
+            toggle("Kompaktowa belka",compact,function()
+                compact=not compact
+                settings.layout=compact and "compact" or "commander"
                 save();self:render()
-            end,tactical and "Taktyczna · dwa rzędy, 64 px" or "Wyprawa · jeden rząd, 44 px",ICON.sliders)
+            end,compact and "Dowódca · 44 px" or "Dowódca · 64 px",ICON.sliders)
             if st.tower then
                 add("Wieża — ustawienia przez /exp wieza",nil,P.lavender,"hint")
                 add("Status Wieży",function() prefill("wieza status") end)
@@ -420,6 +417,8 @@ function H.new(ctx,patrol,tactics,stop,bar)
             tactics.stop("Konflikt układu HUD.")
             hide();return
         end
+        local rows_height,stacked
+        height,rows_height,stacked=measure(w,h,compact)
         if not self.root then
             before=border()
             self.root=Geyser.Container:new({name=prefix.."bar",x=0,y=0,width="100%",height=height})
@@ -440,7 +439,7 @@ function H.new(ctx,patrol,tactics,stop,bar)
         if not self.root_visible then self.root:show();self.root_visible=true end
         self.used={}
         widget("background",self.root,0,0,w,height,"",P.text,P.bg,nil,nil,"bar")
-        render_bar(w,tactical,st,ts,function(key,x,y,width,bh,html,menu,hint,style)
+        render_bar(w,rows_height,stacked,st,ts,function(key,x,y,width,bh,html,menu,hint,style,fill)
             if width<1 or x<0 then return end
             local action
             if key=="pause" then
@@ -451,38 +450,36 @@ function H.new(ctx,patrol,tactics,stop,bar)
                 action=function() self:open(menu) end
             end
             local selected=self.menu and (self.anchor==key or self.menu==key)
-            local bg=style=="halt" and "#D6979C" or style=="idle" and "#3B404A" or selected and P.raised or P.bg
-            local item=widget(key,self.root,x,y,width,bh,"",P.text,bg,action,html,style or "nav")
-            if item.hint~=hint then
-                if item.widget.setToolTip then item.widget:setToolTip(esc(hint)) end
-                if item.widget.setAccessibleName then item.widget:setAccessibleName(hint) end
-                item.hint=hint
-            end
+            local bg=fill or style=="halt" and "#472E3B" or style=="idle" and "#29303E"
+                or selected and key=="tactics" and ts.on and "#293E3D" or selected and P.raised or P.bg
+            widget(key,self.root,x,y,width,bh,"",P.text,bg,action,html,style or "nav",hint)
         end)
         if self.menu then
             local members=self.menu=="party" or self.menu=="member" or self.menu=="member_advanced"
             local rows=members and tactics.rows() or {}
             local simple=members or self.menu=="more" or self.menu=="tactics" or self.menu=="settings"
             local snap=simple and {status=st} or patrol.snapshot()
-            local items,title,note=items_for(snap,rows,ts)
+            local tight=h-height<390
+            local items,title,note=items_for(snap,rows,ts,tight)
             local catalog=self.menu=="allareas"
             local decorated=self.menu=="party" or self.menu=="member" or self.menu=="member_advanced"
                 or self.menu=="tactics" or self.menu=="settings"
 
             -- Keep the entire party panel compact even on high-DPI Qt displays.
-            local mw=math.max(1,math.min(catalog and 620 or decorated and 420 or 440,w-16))
             local compact_tactics=self.menu=="tactics"
+            local mw=math.max(1,math.min(catalog and 620 or compact_tactics and 316 or decorated and 420 or 440,w-16))
             local function item_height(item)
                 if item.kind=="section" then return 25 end
                 if item.kind=="toggle" then
-                    return compact_tactics and (item.description and 37 or 25) or 43
+                    return compact_tactics and (tight and 25 or 32) or 43
                 end
                 if item.kind=="member" then return 40 end
                 if item.kind=="slider" then return 76 end
                 if item.kind=="choice" and item.description then return 48 end
                 return 35
             end
-            local header_height=46
+            local header_height=h-height<180 and 40 or 46
+            if h-height<180 or (compact_tactics and h-height<282) then note="" end
             local footer_height=note~="" and 24 or 8
             local fixed_height=math.max(1,math.min(h-height-12,catalog and 490 or decorated and 450 or 440))
             -- Compute pages using real item heights instead of reserving a full
@@ -530,9 +527,9 @@ function H.new(ctx,patrol,tactics,stop,bar)
             -- created later can hide the existing title (e.g. party item3).
             -- Remember the actual paint order, not the widget creation order.
             local paint_order={}
-            local function menu_widget(key,xx,yy,ww,hh,text,tint,bg,fn,html,style)
+            local function menu_widget(key,xx,yy,ww,hh,text,tint,bg,fn,html,style,hint)
                 key=(catalog and "catalog_" or "")..key
-                widget(key,panel,xx,yy,math.max(1,ww),math.max(1,hh),text,tint,bg,fn,html,style)
+                widget(key,panel,xx,yy,math.max(1,ww),math.max(1,hh),text,tint,bg,fn,html,style,hint)
                 paint_order[#paint_order+1]=key
             end
             local menu_meta={
@@ -560,6 +557,19 @@ function H.new(ctx,patrol,tactics,stop,bar)
                     menu_widget(key,15,yy+4,mainw-12,19,item.text,
                         P.lavender,P.panel,nil,
                         "<font color='"..P.lavender.."'><b>"..esc(item.text).."</b></font>","section")
+                elseif item.kind=="toggle" and compact_tactics then
+                    -- Flat rows. Every part of the row invokes the same validated action.
+                    local bg=entry.index==1 and "#273443" or P.panel
+                    local ink=item.enabled and "#83DBB6" or P.soft
+                    local middle=yy+math.floor((rh-20)/2)
+                    local state=item.enabled and "włączone" or "wyłączone"
+                    local hint=item.text.." · "..state..(item.description and " · "..item.description or "")
+                    menu_widget(key.."_bg",6,yy,mw-12,rh,"",P.text,bg,fn,nil,"bar",hint)
+                    menu_widget(key.."_icon",12,middle,20,20,"",ink,bg,fn,icon(item.icon,ink,15),"marker",hint)
+                    local label="<span style='font-size:12px;color:#DCE3EE;'>"..esc(item.text).."</span>"
+                    menu_widget(key,39,yy+1,mw-80,rh-2,item.text,P.text,bg,fn,label,"detail",hint)
+                    menu_widget(key.."_state",mw-36,middle,22,20,"",ink,bg,fn,
+                        icon(item.enabled and "check" or "ring",item.enabled and ink or "#77859F",16),"marker",hint)
                 elseif item.kind=="toggle" then
                     local active=item.enabled
                     menu_widget(key.."_bg",8,yy+2,mw-16,rh-4,"",P.text,P.card,fn,nil,"card")
@@ -742,7 +752,7 @@ function H.new(ctx,patrol,tactics,stop,bar)
         -- Leave actual toolbar clicks to their own callbacks. Closing the
         -- active tab on mouse-down would otherwise reopen it on mouse-up.
         for key,item in pairs(self.labels) do
-            if item.parent==self.root and key~="background" and item.visible and within(item) then return end
+            if item.parent==self.root and item.fn and item.visible and within(item) then return end
         end
         self.menu=nil
         self:render()
