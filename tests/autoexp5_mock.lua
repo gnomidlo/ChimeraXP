@@ -338,15 +338,15 @@ Geyser={
  end}
 }
 cmd("exp")
-assert(#roots==2 and roots[1].w==1000 and roots[1].h==44,
- "opening /exp creates the compact bar and dropdown without an extra run strip")
+assert(#roots==2 and roots[1].w==1000 and roots[1].h==64,
+ "opening /exp creates the Commander bar and dropdown without an extra run strip")
 assert(api.hud.labels.party and api.hud.labels.areas and api.hud.labels.stop,"main controls exist")
 local oldcreated=created
 cmd("exp")
 assert(created==oldcreated,"rendering unchanged UI must reuse cached labels")
 getMainWindowSize=function()return 320,400 end
 emit("sysWindowResizeEvent")
-assert(roots[1].w==320 and roots[1].h==44,"HUD adapts without a large floating window")
+assert(roots[1].w==320 and roots[1].h==100,"narrow HUD wraps only the controls")
 cmd("exp hud","off");assert(roots[1].hidden,"HUD can be hidden")
 cmd("exp hud","on")
 api.hud:open("profiles")

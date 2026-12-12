@@ -2,7 +2,7 @@
 
 # ChimeraXP — wyprawy, role drużyny i auto-zarobek
 
-**0.7.0-beta.53** dla Mudleta i oficjalnej Chimery **5.x**. Górna belka łączy patrol ChimeraXP z taktyką wywodzącą się z Tacticus NG beta.15. Wtyczka współpracuje z ChimeraVIP i może działać samodzielnie.
+**0.7.0-beta.54** dla Mudleta i oficjalnej Chimery **5.x**. Górna belka łączy patrol ChimeraXP z taktyką wywodzącą się z Tacticus NG beta.15. Wtyczka współpracuje z ChimeraVIP i może działać samodzielnie.
 
 ## Aktualizacja przez Mudlet
 
@@ -26,7 +26,7 @@ Instalator Windows chroni nowszą wersję przed podmianą przez starszy ZIP. Je�
 
 W komnacie wejściowej piętra kliknij ▶ na górnym pasku lub wpisz `/exp start` (ew. `/exp wieza start`). W Kręgach Shoona wspólne przyciski i komendy start/pauza/wznow/stop sterują Wieżą, a poza nimi klasycznym EXP. Moduł sam wysyła `ob mozaike` i uruchamia eksplorację **dopiero po potwierdzeniu mozaiki powrotnej**. Nie wymaga konkretnej nazwy pokoju. Komnata startowa ma trwały błękitny kolor pokoju w mapperze. Zbieranie uruchamia się tylko w pokojach, w których wystąpiło spotkanie z wrogami lub potwierdzona walka/zabicie; puste korytarze są pomijane. Moduł sam odkrywa pomieszczenia, walczy z NPC o relacji `hostile` lub `neutral`, zbiera wybrane łupy i zatrzymuje się **na aktywnej mozaice wyjściowej**. Domyślnie kończy na mozaice. Włącz `/exp wieza auto on` przed startem, aby samodzielnie przechodził na kolejne piętra po weryfikacji aktywnej mozaiki, HP i nowego wejścia. `/exp wieza auto off` przywraca tryb ręczny.
 
-W menu Drużyna i Taktyka przełącznik **Wspólny cel ataku** steruje jednym globalnym ustawieniem — również w Wieży, w klasycznym EXP i w ręcznej walce. Komenda `/exp druzyna on|off` zmienia to samo ustawienie.
+W menu **Taktyka** przełącznik **Wspólny cel ataku** steruje jednym globalnym ustawieniem — również w Wieży, w klasycznym EXP i w ręcznej walce. Komenda `/exp druzyna on|off` zmienia to samo ustawienie.
 
 Punkty za pojedyncze pokonane istoty (komunikat o bladej iskrze) są doliczane do nagrody za ukończenie piętra, z osobnym rozbiciem w raportach. Punkty Kręgów przyznane przez serwer są zapisywane (poziom, zdobyte, łącznie) i pokazywane na zakończenie piętra. Komendy: `/exp wieza punkty`, `/exp wieza historia`; informacja o rozjarzeniu mozaiki jest osobnym statusem gotowości, z opcjonalnym automatycznym awansem. `/exp wieza sesja` pokazuje wyniki pięter i sumę przyznanych punktów w bieżącej sesji.\n\nSterowanie: `/exp wieza status`, `/exp wieza pauza`, `/exp wieza wznow`, `/exp wieza stop`. Lista zbieranych przedmiotów: `/exp wieza lup lista`, `/exp wieza lup dodaj szkatulki`, `/exp wieza lup usun kamienie`. Oficjalne `/zbieranie` musi być wyłączone. Zobacz [instrukcję i ograniczenia Wieży](docs/TOWER.md).
 
@@ -93,27 +93,23 @@ Jeżeli pierwszy pachołek pełni automatycznie zadanie ochrony lidera, stan zag
 
 ## Górna belka
 
-Domyślny widok **Wyprawa** zajmuje jeden rząd (44 px).
-
-```text
-● PATROL   Jaskinie grimloków ▾   00:18:42      Drużyna ▾   Ochrona wł. ▾   Ⅱ   ■ Stop   ⚙
-```
-
-Włącz **⚙ Ustawienia → Belka taktyczna**, aby przejść do widoku **Taktyczna** (64 px). Drugi rząd pokazuje stan ochrony i bieżącą decyzję, np. „Szyk bezpieczny”. Wyłączenie przełącznika przywraca widok Wyprawa. Mudlet zapamiętuje wybór w profilu.
+**Dowódca** ma dwa stałe wiersze. Po lewej widać fazę wyprawy i czas, a w Kręgach Shoona zamiast czasu pojawia się piętro. Obok znajduje się nazwa expowiska. Pod nią pojawiają się bieżące decyzje, ostrzeżenia i powód odwrotu.
 
 | Kliknij | Co znajdziesz |
 |---|---|
-| Stan wyprawy lub zegar | **Sesja** pokazuje czas, zdobyte XP i ostatnie zdarzenia. W Wieży masz dostęp do jej statusu i punktów sesji. |
-| Nazwę terenu lub **Expowiska** | Trzy najbliższe osiągalne tereny, koszt dojścia i osobny przełącznik zarobku. „Wszystkie expowiska…” otwiera pełną listę. Zmiana terenu wymaga zatrzymania wyprawy. Zarobek możesz zmienić także w pauzie. W Kręgach Shoona przycisk otwiera menu **Wieża**. |
-| **Drużyna** | Skład, role, udział w automatyce, progi HP i limity przeciwników. |
-| **Ochrona wł.** / **Ochrona wył.** lub **Taktyka** | Ustawienia ochrony, wspólnego celu ataku, rozkazów, wycofania i doktryn. Samo otwarcie menu zachowuje stan ochrony. |
-| **⚙ Ustawienia** | Układ belki, cele, schronienie, progi powrotu, łupy, handel, mapowanie, import i komunikaty. |
+| Fazę, zegar lub piętro | **Sesja** pokazuje czas, zdobyte XP i ostatnie zdarzenia. W Wieży masz dostęp do jej statusu i punktów sesji. |
+| Nazwę terenu | Trzy najbliższe osiągalne tereny, koszt dojścia i osobny przełącznik zarobku. „Wszystkie expowiska…” otwiera pełną listę. Zmiana terenu wymaga zatrzymania wyprawy. Zarobek możesz zmienić także w pauzie. W Kręgach Shoona przycisk otwiera menu **Wieża**. |
+| **Drużyna** | Skład, role, udział poszczególnych postaci w automatyce, progi HP i limity przeciwników. |
+| **Taktyka** | Automatyczna ochrona, ochrona innych graczy, wspólna zasłona drużyny, zasłona kilku wrogów, wycofanie za sojusznika, wspólny cel ataku, dołączanie do walki i doktryny. |
+| **⋯** | Skróty do menu oraz **Ustawienia** wyprawy, w tym cele, schronienie, progi powrotu, łupy, handel i mapowanie. |
 
-**▶** rozpoczyna lub wznawia wyprawę. **Ⅱ** wstrzymuje patrol i licznik czasu. **■ Stop** kończy wyprawę i pozostawia niezależną ochronę w dotychczasowym stanie. Na postoju widać wybrany teren, a zegar znika. Nowy start zeruje licznik.
+Zielona tarcza z zaznaczeniem oznacza aktywną ochronę, szara oznacza wyłączoną. Kliknięcie **Taktyki** otwiera menu. Wybierz nazwę opcji albo znacznik po prawej, by zmienić jej stan. Wycofanie za sojusznika jest manewrem w szyku. Powrót do schronienia skonfigurujesz osobno w **⋯ → Ustawienia → Schronienie i powrót**.
 
-**Alarm** zastępuje zegar do ustąpienia zagrożenia. Podczas odwrotu w ciemności zobaczysz „ODWRÓT ⚠ Ciemność”. Przy zagrożeniu w drużynie belka może pokazać „⚠ Mira 38% · brak osłony”. Nadal możesz otworzyć sesję, klikając stan wyprawy. HP całej drużyny pozostaje w oknie Kondycji.
+**▶** rozpoczyna lub wznawia wyprawę. **Ⅱ** wstrzymuje patrol i licznik czasu. **■ Stop** kończy wyprawę i zachowuje stan niezależnej ochrony. Na postoju widać wybrany teren. Nowy start zeruje licznik.
 
-W oknie węższym niż 760 px kliknij **⋯**, aby otworzyć Drużynę, Taktykę, Expowiska lub Wieżę, Ustawienia i Sesję. Belka skraca podpisy lub ukrywa część informacji, zachowując miejsce na sterowanie. Ponowne kliknięcie zakładki zamyka jej menu.
+Podczas walki alarm „Uzzarna 38% HP · brak osłony” pojawia się pod nazwą terenu. Zegar i faza pozostają widoczne. Kliknięcie alarmu HP otwiera Taktykę, a komunikatu o odwrocie lub ciemności otwiera Sesję. Pełny tekst skróconego komunikatu zobaczysz po najechaniu kursorem. HP całej drużyny pozostaje w oknie Kondycji.
+
+Domyślna wysokość belki wynosi 64 px. Opcja **⋯ → Ustawienia → Kompaktowa belka** zmniejsza ją do 44 px i zachowuje oba wiersze. Profil pamięta wybór. W oknie węższym niż 540 px przyciski przechodzą pod informacje, zajmując dodatkowe 36 px.
 
 ## Instalacja i aktualizacja
 
@@ -198,6 +194,6 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 `tests/run.py` używa Lupa dla Lua 5.1 i 5.4; bez Lupa może użyć systemowego Lua. Testy nie łączą się z MUD-em. Obejmują istniejące scenariusze patrolu i handlu oraz nowe role, współpracę taktyki, STOP z GUI/API/CLI, odmowy, tożsamość, nową instancję lokacji, czas działania, ekonomię profili, geometrię i cykl życia HUD-u.
 
-Źródła modułów: `engine.lua`, `tactics_model.lua`, `tactics.lua`, `integration.lua`, `hud.lua`, `init.lua`. Edytuj źródła i przebuduj wygenerowany plik przed commitem.
+Źródła modułów: `engine.lua`, `tactics_model.lua`, `tactics.lua`, `integration.lua`, `hud_bar.lua`, `hud.lua`, `init.lua`. Edytuj źródła i przebuduj wygenerowany plik przed commitem.
 
 Poprzednia dokumentacja interfejsu beta.2 została zachowana w [archiwum](docs/LEGACY_BETA2.md). Nie opisuje obecnego górnego HUD-u.

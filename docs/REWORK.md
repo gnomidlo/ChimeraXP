@@ -18,9 +18,11 @@ Wydanie przenosi sprawdzany wcześniej patrol do osobnego modułu, łączy go z 
 
 ## Przepływ
 
-W wersji 0.7.0-beta.53 HUD jest zakotwiczony przy `y=0` głównego obszaru Mudleta. Domyślna **Wyprawa** ma 44 px. Przełącznik **Ustawienia → Belka taktyczna** włącza drugi rząd z ochroną i bieżącą decyzją, zwiększając wysokość do 64 px. Profil przechowuje wybór w `hud.layout` jako `expedition` lub `tactical`. HUD rezerwuje dla konsoli większą z dwóch wartości — zastany margines lub wysokość belki. Polecenie `/exp hud diagnoza` pokazuje układ, wysokość i marginesy.
+Od 0.7.0-beta.54 górna belka **Dowódca** ma stałe kolumny. Fazę i czas lub piętro wyświetla po lewej. Pod nazwą terenu rezerwuje miejsce na komunikat, także przy alarmie HP, ciemności i odwrocie. Rozmiar zależy wyłącznie od wymiarów okna i ustawienia profilu. Sterowanie jest rozmieszczane od prawej, zanim skrócone zostaną długie nazwy. Przy szerokości poniżej 540 px sterowanie zajmuje osobny wiersz o wysokości 36 px.
 
-Stan wyprawy i zegar otwierają Sesję, nazwa terenu otwiera Expowiska lub Wieżę, a stan ochrony otwiera Taktykę. Alarm zastępuje zegar. Przyciski pauzy i Stop zachowują pozycję. Poniżej 760 px menu **⋯** zapewnia dostęp także do skrótów ukrytych z powodu braku miejsca.
+Profil zapisuje `hud.layout` jako `commander` (domyślnie 64 px) albo `compact` (44 px). Poprzedni jawny wybór `expedition` zachowuje 44 px, a `tactical` zachowuje 64 px. W oknach niższych niż 300 px belka tymczasowo zagęszcza wiersze bez nadpisywania preferencji. HUD zaczyna się przy `y=0` i rezerwuje większą z dwóch wartości — zastany margines lub wysokość belki. Polecenie `/exp hud diagnoza` pokazuje układ, wysokość i marginesy.
+
+**Drużyna** zawiera role i opcje jednostek. **Taktyka** grupuje osiem przełączników globalnych. Otwarcie menu pozostawia ochronę w dotychczasowym stanie. Alarm HP prowadzi do Taktyki, komunikat o odwrocie do Sesji, a **⋯** zapewnia dostęp do ustawień i innych menu.
 
 Przy zamkniętym menu HUD pobiera `patrol.hud_status()` i `tactics.status()`. Dzięki temu kolejne sekundy zegara nie wymagają kopiowania tras i dziennika ani tworzenia wierszy drużyny. Każda etykieta Geyser ma jeden zarejestrowany callback, który wywołuje bieżącą akcję widocznego elementu. Zmiana strony menu może więc przypisać istniejącej etykiecie inną funkcję.
 
