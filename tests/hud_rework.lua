@@ -51,6 +51,7 @@ local function fixture(initial_border,configure)
             function w:setToolTip(text) self.tooltip=text end
             function w:setAccessibleName(text) self.accessible=text end
             function w:echo(text) self.text=text;self.echoes=(self.echoes or 0)+1 end
+            function w:rawEcho(text) self.raw=text;self:echo(text) end
             function w:setClickCallback(fn) self.click=fn;h.bindings=(h.bindings or 0)+1 end
             h.labels[w.name]=w;return w
         end},
@@ -558,11 +559,22 @@ do
         {"retreat",6},{"party_attack",8},{"join_combat",9},{"doctrines",10}}) do
         local key,n=pair[1],"item"..pair[2]
         local marker=api.hud.labels[n.."_state"]
-        assert(marker and marker.h<=20 and marker.w<=22 and marker.widget.accessible)
+        assert(marker and marker.h==16 and marker.w==16 and marker.widget.accessible)
+        local function check_box(enabled)
+            assert(marker.css:find("border-radius:4px",1,true) and not marker.html:find("<img",1,true))
+            assert(marker.widget.raw==marker.html,"box bypasses Geyser's point-sized wrapper")
+            if enabled then
+                assert(marker.css:find("#83DBB6",1,true) and marker.html:find("✓",1,true))
+            else
+                assert(marker.css:find("1px solid #8494AD",1,true) and marker.html=="")
+            end
+        end
         local before=api.tactics.status()[key]
+        check_box(before)
         local old=marker.html
         marker.widget.click()
         assert(api.tactics.status()[key]~=before and marker.html~=old,"marker toggles "..key)
+        check_box(not before)
         api.hud.labels[n].widget.click()
         assert(api.tactics.status()[key]==before and marker.html==old,"label restores "..key)
     end

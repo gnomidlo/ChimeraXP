@@ -101,49 +101,62 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     local function collect_health()
         local s=M.party(api)
         if s then observe_health(s,now()) end
+        return s
     end
     local function snapshot() return M.snapshot(api) end
     local function display() return snapshot() or M.party(api) end
-    -- Remember a pet's role when its server entity ID changes. Reuse a
-    -- profile only for a unique exact name+kind match; never infer from a
-    -- declension or assign a role to two identically named NPCs.
-    local function restore_profile(member,roster)
-        if config.profiles[member.id] then return false end
-        local same_present=0
-        for _,other in ipairs(roster) do
-            if other.name==member.name then same_present=same_present+1 end
-        end
-        if same_present~=1 then return false end
-        local previous,profile
-        for old_id,p in pairs(config.profiles) do
-            if p.name==member.name and p.kind=="npc" then
-                if previous then return false end
-                previous,profile=old_id,p
+    -- The stable profile is independent of P1/P2 and of the GMCP ID.
+    -- Keep the ID view for exact matches, legacy callers and namesakes.
+    local function index_profile(id,p,key)
+        if key then
+            for previous,other in pairs(config.profiles) do
+                if previous~=id and M.profile_key(other)==key then config.profiles[previous]=nil end
             end
         end
-        if not previous then return false end
-        config.profiles[member.id]=M.profile_defaults(profile)
-        if previous~=member.id then config.profiles[previous]=nil end
-        return true
+        config.profiles[id]=p
     end
-    local function detect()
-        local roster=M.roster(api)
-        if not roster then return end
-        S.ambiguous=#roster>2
-        -- Never guess which two NPCs to command in a larger party.
-        if S.ambiguous then return end
-        local used,dirty={},false
-        for _,member in ipairs(roster) do
-            local old=config.profiles[member.id]
-            if old and not old.name and old.enabled==false and old.kind=="npc" then
+    local function restore_profiles(s)
+        if not s then return false end
+        local dirty=false
+        for id,member in pairs(s.members) do
+            local key=member.profile_key
+            local old=config.profiles[id]
+            if id~=s.self_id and old and not old.name and old.enabled==false
+                and old.kind=="npc" and member.minion and key then
                 old.name=member.name
+                config.named_profiles[key]=M.profile_defaults(old)
                 dirty=true
             end
-            if restore_profile(member,roster) then dirty=true end
+            local saved=config.named_profiles[key]
+            if saved and (not old or old.name~=member.name or old.kind~=member.kind) then
+                local copy=M.profile_defaults(saved)
+                copy.name=member.name
+                index_profile(id,copy,key)
+                dirty=true
+            end
         end
+        return dirty
+    end
+    local function detect(party)
+        local roster=M.roster(api)
+        if not roster then return end
+        local restored=restore_profiles(party or M.party(api))
+        S.ambiguous=#roster>2
+        -- Never guess which two NPCs to command in a larger party.
+        if S.ambiguous then
+            if restored then save() end
+            return
+        end
+        local used,dirty={},false
         for _,p in ipairs(config.minions) do
             for _,member in ipairs(roster) do
-                if member.id==p.id then used[p.id]=true end
+                if member.id==p.id then
+                    if p.name and p.name~=member.name then
+                        p.id=nil -- server recycled this ID for a different NPC
+                    else
+                        used[p.id]=true
+                    end
+                end
             end
         end
         -- Prefer the previous name over the alphabetical roster position.
@@ -191,8 +204,8 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             -- Hold only routine party target orders for one second; urgent
             -- individual protection remains fully available.
             S.support[4]=math.max(S.support[4],now()+1)
-            save()
         end
+        if dirty or restored then save() end
     end
     local doctrine_names={wojny="Wojny",przetrwania="Przetrwania",wiedzy="Wiedzy"}
     local function doctrine_reset()
@@ -280,7 +293,9 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local function add(id)
             local m=s.members[id];local policy=M.policy(s,config,id)
             local ch=id==s.self_id and 1 or 4;local slot
-            for i,p in ipairs(config.minions) do if p.id==id then ch=i+1;slot=i end end
+            for i,p in ipairs(config.minions) do
+                if m.minion and p.id==id and (not p.name or p.name==m.name) then ch=i+1;slot=i end
+            end
             rows[#rows+1]={id=id,name=m.name,kind=m.kind,role=id==s.self_id and config.role or policy.role,
                 enabled=policy.enabled and S.enabled[ch],channel=ch,slot=slot,
                 min_hp=policy.min_hp,max_load=policy.max_load,
@@ -302,10 +317,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             return false
         end
         local own=id==current.self_id
-        local old=own and config.self_profile or config.profiles[id]
-        if old and not own and (old.name~=member.name or old.kind~=member.kind) then
-            old=nil
-        end
+        local old=M.profile_for(current,config,id)
         local p=M.profile_defaults(old or {name=member.name,kind=member.kind})
         p.name,p.kind=member.name,member.kind
         if key=="role" then
@@ -320,7 +332,18 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         elseif key=="max_load" then
             p.max_load=math.max(0,math.min(5,math.floor(tonumber(value) or p.max_load)))
         else return false end
-        if own then config.self_profile=p else config.profiles[id]=p end
+        if own then
+            config.self_profile=p
+        else
+            index_profile(id,p,member.profile_key)
+            if member.profile_key then
+                config.named_profiles[member.profile_key]=M.profile_defaults(p)
+            else
+                -- A manual change among namesakes applies to this ID only.
+                local key=M.profile_key(p)
+                if key then config.named_profiles[key]=nil end
+            end
+        end
         if key=="enabled" then
             for _,row in ipairs(E.rows()) do
                 if row.id==id and row.channel<4 then
@@ -355,7 +378,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local pet=config.minions[slot];pet.id=id;pet.name=member.name
         config.confirmed_minions[slot]={id=id,name=member.name}
         S.enabled[slot+1]=true;S.blocked[slot+1]=0
-        restore_profile({id=id,name=member.name},M.roster(api) or {})
+        restore_profiles(s)
         save();phase("PRZYPISANO","Pachołek przypisany. Rola zapamiętana; automat wybierze manewr.");return true
     end
     function E.status()
@@ -589,8 +612,8 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local key,event=pair[1],pair[2]
         ctx:on(event,function()
             S.received[key]=now()
-            if key=="entities" or key=="group" then collect_health() end
-            detect();schedule();notify()
+            if key=="entities" or key=="group" then detect(collect_health()) end
+            schedule();notify()
         end)
     end
     ctx:on("chimera.char.vitals",function() collect_health();schedule() end)
@@ -757,9 +780,9 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     ctx:timer(0.5,schedule,true)
     ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil;S.own_pending=nil end)
     detect()
-    -- Persist the schema-3 migration once, so legacy target/task selectors
-    -- cannot reappear in saved settings after the next restart.
-    if type(persisted)=="table" and persisted.schema~=3 then save() end
+    -- Persist migrations even when the party is not yet available.
+    if type(persisted)=="table" and (persisted.schema~=3
+        or type(persisted.named_profiles)~="table") then save() end
     return E
 end
 return T

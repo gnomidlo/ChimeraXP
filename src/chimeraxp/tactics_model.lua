@@ -51,6 +51,22 @@ local function profile(raw,migrating)
 end
 M.profile_defaults=profile
 
+-- Lua 5.1 string.lower does not case-fold Polish UTF-8. Keep diacritics
+-- significant and match the full name, never a prefix or an inflected form.
+local capitals={["Ą"]="ą",["Ć"]="ć",["Ę"]="ę",["Ł"]="ł",["Ń"]="ń",
+    ["Ó"]="ó",["Ś"]="ś",["Ź"]="ź",["Ż"]="ż"}
+local function normalized(name)
+    if type(name)~="string" then return nil end
+    name=name:gsub("[ \t\r\n]+"," "):gsub("^ ",""):gsub(" $",""):gsub("[A-Z]",string.lower)
+    if name~="" then return (name:gsub("[\194-\244][\128-\191]+",capitals)) end
+end
+local function name_key(kind,name)
+    if name and (kind=="npc" or kind=="player") then return kind..":"..name end
+end
+function M.profile_key(p)
+    return name_key(p.kind,normalized(p.name))
+end
+
 function M.defaults(raw)
     raw=type(raw)=="table" and raw or {}
     local migrating=raw.schema~=3
@@ -60,7 +76,7 @@ function M.defaults(raw)
         doctrines=raw.doctrines==true,join_combat=raw.join_combat==true,
         mass=raw.mass==true,mass_min=math.max(2,math.min(5,math.floor(tonumber(raw.mass_min) or 2))),
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
-        retreat=raw.retreat==true,minions={},profiles={},
+        retreat=raw.retreat==true,minions={},profiles={},named_profiles={},
         self_profile=type(raw.self_profile)=="table" and profile(raw.self_profile,migrating) or nil}
     -- Nil is accepted only for callers of the legacy pure planner. The
     -- installed controller always migrates this to an explicit global flag.
@@ -100,16 +116,39 @@ function M.defaults(raw)
             end
         end
     end
+    -- Import ID-only saves once. Two old profiles with the same name and
+    -- kind cannot be ordered reliably, so neither becomes a named default.
+    if type(raw.named_profiles)=="table" then
+        for key,p in pairs(raw.named_profiles) do
+            if type(p)=="table" and M.profile_key(p)==key then
+                c.named_profiles[key]=profile(p,migrating)
+            end
+        end
+    else
+        local seen={}
+        for _,p in pairs(c.profiles) do
+            local key=M.profile_key(p)
+            if key then
+                if seen[key] then c.named_profiles[key]=nil
+                else c.named_profiles[key]=profile(p) end
+                seen[key]=true
+            end
+        end
+    end
     return c
 end
-function M.policy(s,c,id)
+function M.profile_for(s,c,id)
+    if id==s.self_id then return c.self_profile end
     local member=s.members[id]
-    local p=id==s.self_id and c.self_profile or c.profiles and c.profiles[id]
-    -- Legacy reserve entries can be keyed by exact ID but lack a name.
-    -- Until detection fills it in, the safe *disabled* state must still win.
-    if p and id~=s.self_id and (not member
-        or (p.name~=nil and p.name~=member.name)
-        or (p.kind~=nil and p.kind~=member.kind)) then p=nil end
+    if not member then return nil end
+    local p=c.profiles and c.profiles[id]
+    -- An unnamed legacy reserve is still disabled for its exact ID.
+    if p and (not p.kind or p.kind==member.kind)
+        and (not p.name or p.name==member.name) then return p end
+    if member.profile_key and c.named_profiles then return c.named_profiles[member.profile_key] end
+end
+function M.policy(s,c,id)
+    local p=M.profile_for(s,c,id)
     local role=p and M.role(p.role) or (id==s.self_id and M.role(c.role) or "zrownowazony")
     local preset=M.presets[role]
     return {role=role,enabled=not p or p.enabled~=false,
@@ -149,13 +188,24 @@ function M.snapshot(api)
         local id=M.id(e.id)
         if id then
             s.entities[id]={id=id,name=tostring(e.name or id),kind=e.kind,relation=e.relation,
+                has_name=type(e.name)=="string",
                 hp=pct(e.hp,e.maxhp),dead=yes(e.dead),stunned=false,casting=false}
             for _,v in ipairs(e.states or {}) do if v=="stunned" then s.entities[id].stunned=true elseif v=="casting" then s.entities[id].casting=true end end
             if yes(e.self) or e.relation=="self" then s.self_id=id end
         end
     end
+    -- Include absent members when checking uniqueness. An incomplete
+    -- entity packet cannot prove that a namesake has a different kind.
+    local counts,unknown={},{}
     for _,g in ipairs(group.members) do
         local id=M.id(g.id)
+        local entity=s.entities[id]
+        local name=normalized(g.name)
+        local display_name=name and g.name or (entity and entity.name)
+        if not name and entity and entity.has_name then name=normalized(entity.name) end
+        local key=name_key(entity and entity.kind,name)
+        if key then counts[key]=(counts[key] or 0)+1
+        elseif name then unknown[name]=true end
         if yes(g.self) and id then s.self_id=id end
         if not id or not yes(g.here) or not s.entities[id] then s.group_complete=false end
         if id and yes(g.here) and s.entities[id] then
@@ -163,7 +213,8 @@ function M.snapshot(api)
             local group_hp=pct(g.hp,g.maxhp)
             -- Without per-member timestamps, conflicting HP must not make a wounded ally look healthy.
             local hp=group_hp and e.hp and math.min(group_hp,e.hp) or group_hp or e.hp
-            s.members[id]={id=id,name=tostring(g.name or e.name),hp=hp,
+            s.members[id]={id=id,name=display_name,hp=hp,
+                profile_key=key,
                 stamina=pct(g.stamina,g.maxstamina),mana=pct(g.mana,g.maxmana),
                 stunned=e.stunned,casting=e.casting,kind=e.kind, minion=e.kind=="npc" and e.relation=="ally"}
         end
@@ -180,6 +231,10 @@ function M.snapshot(api)
     if tonumber(vitals.mana) then s.members[s.self_id].mana=math.max(0,math.min(100,tonumber(vitals.mana))) end
     if tonumber(vitals.fatigue) then s.members[s.self_id].fatigue=math.max(0,math.min(100,tonumber(vitals.fatigue))) end
     for id,m in pairs(s.members) do
+        if id==s.self_id or (m.kind=="npc" and not m.minion)
+            or counts[m.profile_key]~=1 or unknown[normalized(m.name)] then
+            m.profile_key=nil
+        end
         s.attackers[id]={}
         if m.minion and id~=s.self_id then s.minions[id]=m end
     end

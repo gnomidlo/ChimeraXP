@@ -192,7 +192,7 @@ end
 
 return {
     name = "autoexp",
-    version = "0.7.0-beta.54",
+    version = "0.7.0-beta.55",
     title = "ChimeraXP / AutoExp 5",
     section = "automatyzacja",
     description = "Ostrozny patrol PvE oparty na oficjalnym mapperze i GMCP",
@@ -2362,7 +2362,7 @@ return {
         local function panel(section)
             local p=profile()
             section=normalized(section)
-            ui_line("---- CHIMERA XP 0.7.0-beta.54 | "..(section=="" and "PANEL" or section:upper()).." ----")
+            ui_line("---- CHIMERA XP 0.7.0-beta.55 | "..(section=="" and "PANEL" or section:upper()).." ----")
             if section == "" then
                 ui_line("Stan: "..(economy_run and "HANDEL/"..economy_run.stage or phase)..
                     " | Expowisko: "..(p and p.name or "brak"))
@@ -2489,7 +2489,7 @@ return {
         local function print_status()
             local p = profile()
             ctx:report("AutoExp 5", {
-                {"Wersja", "0.7.0-beta.54"},
+                {"Wersja", "0.7.0-beta.55"},
                 {"Stan", (economy_run and ("HANDEL/" .. economy_run.stage) or phase) ..
                     (dry and " [TEST]" or "")},
                 {"Profil", p and p.name or "brak"},
@@ -4957,6 +4957,22 @@ local function profile(raw,migrating)
 end
 M.profile_defaults=profile
 
+-- Lua 5.1 string.lower does not case-fold Polish UTF-8. Keep diacritics
+-- significant and match the full name, never a prefix or an inflected form.
+local capitals={["Ą"]="ą",["Ć"]="ć",["Ę"]="ę",["Ł"]="ł",["Ń"]="ń",
+    ["Ó"]="ó",["Ś"]="ś",["Ź"]="ź",["Ż"]="ż"}
+local function normalized(name)
+    if type(name)~="string" then return nil end
+    name=name:gsub("[ \t\r\n]+"," "):gsub("^ ",""):gsub(" $",""):gsub("[A-Z]",string.lower)
+    if name~="" then return (name:gsub("[\194-\244][\128-\191]+",capitals)) end
+end
+local function name_key(kind,name)
+    if name and (kind=="npc" or kind=="player") then return kind..":"..name end
+end
+function M.profile_key(p)
+    return name_key(p.kind,normalized(p.name))
+end
+
 function M.defaults(raw)
     raw=type(raw)=="table" and raw or {}
     local migrating=raw.schema~=3
@@ -4966,7 +4982,7 @@ function M.defaults(raw)
         doctrines=raw.doctrines==true,join_combat=raw.join_combat==true,
         mass=raw.mass==true,mass_min=math.max(2,math.min(5,math.floor(tonumber(raw.mass_min) or 2))),
         mass_max=math.max(2,math.min(5,math.floor(tonumber(raw.mass_max) or 5))),
-        retreat=raw.retreat==true,minions={},profiles={},
+        retreat=raw.retreat==true,minions={},profiles={},named_profiles={},
         self_profile=type(raw.self_profile)=="table" and profile(raw.self_profile,migrating) or nil}
     -- Nil is accepted only for callers of the legacy pure planner. The
     -- installed controller always migrates this to an explicit global flag.
@@ -5006,16 +5022,39 @@ function M.defaults(raw)
             end
         end
     end
+    -- Import ID-only saves once. Two old profiles with the same name and
+    -- kind cannot be ordered reliably, so neither becomes a named default.
+    if type(raw.named_profiles)=="table" then
+        for key,p in pairs(raw.named_profiles) do
+            if type(p)=="table" and M.profile_key(p)==key then
+                c.named_profiles[key]=profile(p,migrating)
+            end
+        end
+    else
+        local seen={}
+        for _,p in pairs(c.profiles) do
+            local key=M.profile_key(p)
+            if key then
+                if seen[key] then c.named_profiles[key]=nil
+                else c.named_profiles[key]=profile(p) end
+                seen[key]=true
+            end
+        end
+    end
     return c
 end
-function M.policy(s,c,id)
+function M.profile_for(s,c,id)
+    if id==s.self_id then return c.self_profile end
     local member=s.members[id]
-    local p=id==s.self_id and c.self_profile or c.profiles and c.profiles[id]
-    -- Legacy reserve entries can be keyed by exact ID but lack a name.
-    -- Until detection fills it in, the safe *disabled* state must still win.
-    if p and id~=s.self_id and (not member
-        or (p.name~=nil and p.name~=member.name)
-        or (p.kind~=nil and p.kind~=member.kind)) then p=nil end
+    if not member then return nil end
+    local p=c.profiles and c.profiles[id]
+    -- An unnamed legacy reserve is still disabled for its exact ID.
+    if p and (not p.kind or p.kind==member.kind)
+        and (not p.name or p.name==member.name) then return p end
+    if member.profile_key and c.named_profiles then return c.named_profiles[member.profile_key] end
+end
+function M.policy(s,c,id)
+    local p=M.profile_for(s,c,id)
     local role=p and M.role(p.role) or (id==s.self_id and M.role(c.role) or "zrownowazony")
     local preset=M.presets[role]
     return {role=role,enabled=not p or p.enabled~=false,
@@ -5055,13 +5094,24 @@ function M.snapshot(api)
         local id=M.id(e.id)
         if id then
             s.entities[id]={id=id,name=tostring(e.name or id),kind=e.kind,relation=e.relation,
+                has_name=type(e.name)=="string",
                 hp=pct(e.hp,e.maxhp),dead=yes(e.dead),stunned=false,casting=false}
             for _,v in ipairs(e.states or {}) do if v=="stunned" then s.entities[id].stunned=true elseif v=="casting" then s.entities[id].casting=true end end
             if yes(e.self) or e.relation=="self" then s.self_id=id end
         end
     end
+    -- Include absent members when checking uniqueness. An incomplete
+    -- entity packet cannot prove that a namesake has a different kind.
+    local counts,unknown={},{}
     for _,g in ipairs(group.members) do
         local id=M.id(g.id)
+        local entity=s.entities[id]
+        local name=normalized(g.name)
+        local display_name=name and g.name or (entity and entity.name)
+        if not name and entity and entity.has_name then name=normalized(entity.name) end
+        local key=name_key(entity and entity.kind,name)
+        if key then counts[key]=(counts[key] or 0)+1
+        elseif name then unknown[name]=true end
         if yes(g.self) and id then s.self_id=id end
         if not id or not yes(g.here) or not s.entities[id] then s.group_complete=false end
         if id and yes(g.here) and s.entities[id] then
@@ -5069,7 +5119,8 @@ function M.snapshot(api)
             local group_hp=pct(g.hp,g.maxhp)
             -- Without per-member timestamps, conflicting HP must not make a wounded ally look healthy.
             local hp=group_hp and e.hp and math.min(group_hp,e.hp) or group_hp or e.hp
-            s.members[id]={id=id,name=tostring(g.name or e.name),hp=hp,
+            s.members[id]={id=id,name=display_name,hp=hp,
+                profile_key=key,
                 stamina=pct(g.stamina,g.maxstamina),mana=pct(g.mana,g.maxmana),
                 stunned=e.stunned,casting=e.casting,kind=e.kind, minion=e.kind=="npc" and e.relation=="ally"}
         end
@@ -5086,6 +5137,10 @@ function M.snapshot(api)
     if tonumber(vitals.mana) then s.members[s.self_id].mana=math.max(0,math.min(100,tonumber(vitals.mana))) end
     if tonumber(vitals.fatigue) then s.members[s.self_id].fatigue=math.max(0,math.min(100,tonumber(vitals.fatigue))) end
     for id,m in pairs(s.members) do
+        if id==s.self_id or (m.kind=="npc" and not m.minion)
+            or counts[m.profile_key]~=1 or unknown[normalized(m.name)] then
+            m.profile_key=nil
+        end
         s.attackers[id]={}
         if m.minion and id~=s.self_id then s.minions[id]=m end
     end
@@ -5767,49 +5822,62 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     local function collect_health()
         local s=M.party(api)
         if s then observe_health(s,now()) end
+        return s
     end
     local function snapshot() return M.snapshot(api) end
     local function display() return snapshot() or M.party(api) end
-    -- Remember a pet's role when its server entity ID changes. Reuse a
-    -- profile only for a unique exact name+kind match; never infer from a
-    -- declension or assign a role to two identically named NPCs.
-    local function restore_profile(member,roster)
-        if config.profiles[member.id] then return false end
-        local same_present=0
-        for _,other in ipairs(roster) do
-            if other.name==member.name then same_present=same_present+1 end
-        end
-        if same_present~=1 then return false end
-        local previous,profile
-        for old_id,p in pairs(config.profiles) do
-            if p.name==member.name and p.kind=="npc" then
-                if previous then return false end
-                previous,profile=old_id,p
+    -- The stable profile is independent of P1/P2 and of the GMCP ID.
+    -- Keep the ID view for exact matches, legacy callers and namesakes.
+    local function index_profile(id,p,key)
+        if key then
+            for previous,other in pairs(config.profiles) do
+                if previous~=id and M.profile_key(other)==key then config.profiles[previous]=nil end
             end
         end
-        if not previous then return false end
-        config.profiles[member.id]=M.profile_defaults(profile)
-        if previous~=member.id then config.profiles[previous]=nil end
-        return true
+        config.profiles[id]=p
     end
-    local function detect()
-        local roster=M.roster(api)
-        if not roster then return end
-        S.ambiguous=#roster>2
-        -- Never guess which two NPCs to command in a larger party.
-        if S.ambiguous then return end
-        local used,dirty={},false
-        for _,member in ipairs(roster) do
-            local old=config.profiles[member.id]
-            if old and not old.name and old.enabled==false and old.kind=="npc" then
+    local function restore_profiles(s)
+        if not s then return false end
+        local dirty=false
+        for id,member in pairs(s.members) do
+            local key=member.profile_key
+            local old=config.profiles[id]
+            if id~=s.self_id and old and not old.name and old.enabled==false
+                and old.kind=="npc" and member.minion and key then
                 old.name=member.name
+                config.named_profiles[key]=M.profile_defaults(old)
                 dirty=true
             end
-            if restore_profile(member,roster) then dirty=true end
+            local saved=config.named_profiles[key]
+            if saved and (not old or old.name~=member.name or old.kind~=member.kind) then
+                local copy=M.profile_defaults(saved)
+                copy.name=member.name
+                index_profile(id,copy,key)
+                dirty=true
+            end
         end
+        return dirty
+    end
+    local function detect(party)
+        local roster=M.roster(api)
+        if not roster then return end
+        local restored=restore_profiles(party or M.party(api))
+        S.ambiguous=#roster>2
+        -- Never guess which two NPCs to command in a larger party.
+        if S.ambiguous then
+            if restored then save() end
+            return
+        end
+        local used,dirty={},false
         for _,p in ipairs(config.minions) do
             for _,member in ipairs(roster) do
-                if member.id==p.id then used[p.id]=true end
+                if member.id==p.id then
+                    if p.name and p.name~=member.name then
+                        p.id=nil -- server recycled this ID for a different NPC
+                    else
+                        used[p.id]=true
+                    end
+                end
             end
         end
         -- Prefer the previous name over the alphabetical roster position.
@@ -5857,8 +5925,8 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             -- Hold only routine party target orders for one second; urgent
             -- individual protection remains fully available.
             S.support[4]=math.max(S.support[4],now()+1)
-            save()
         end
+        if dirty or restored then save() end
     end
     local doctrine_names={wojny="Wojny",przetrwania="Przetrwania",wiedzy="Wiedzy"}
     local function doctrine_reset()
@@ -5946,7 +6014,9 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local function add(id)
             local m=s.members[id];local policy=M.policy(s,config,id)
             local ch=id==s.self_id and 1 or 4;local slot
-            for i,p in ipairs(config.minions) do if p.id==id then ch=i+1;slot=i end end
+            for i,p in ipairs(config.minions) do
+                if m.minion and p.id==id and (not p.name or p.name==m.name) then ch=i+1;slot=i end
+            end
             rows[#rows+1]={id=id,name=m.name,kind=m.kind,role=id==s.self_id and config.role or policy.role,
                 enabled=policy.enabled and S.enabled[ch],channel=ch,slot=slot,
                 min_hp=policy.min_hp,max_load=policy.max_load,
@@ -5968,10 +6038,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
             return false
         end
         local own=id==current.self_id
-        local old=own and config.self_profile or config.profiles[id]
-        if old and not own and (old.name~=member.name or old.kind~=member.kind) then
-            old=nil
-        end
+        local old=M.profile_for(current,config,id)
         local p=M.profile_defaults(old or {name=member.name,kind=member.kind})
         p.name,p.kind=member.name,member.kind
         if key=="role" then
@@ -5986,7 +6053,18 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         elseif key=="max_load" then
             p.max_load=math.max(0,math.min(5,math.floor(tonumber(value) or p.max_load)))
         else return false end
-        if own then config.self_profile=p else config.profiles[id]=p end
+        if own then
+            config.self_profile=p
+        else
+            index_profile(id,p,member.profile_key)
+            if member.profile_key then
+                config.named_profiles[member.profile_key]=M.profile_defaults(p)
+            else
+                -- A manual change among namesakes applies to this ID only.
+                local key=M.profile_key(p)
+                if key then config.named_profiles[key]=nil end
+            end
+        end
         if key=="enabled" then
             for _,row in ipairs(E.rows()) do
                 if row.id==id and row.channel<4 then
@@ -6021,7 +6099,7 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local pet=config.minions[slot];pet.id=id;pet.name=member.name
         config.confirmed_minions[slot]={id=id,name=member.name}
         S.enabled[slot+1]=true;S.blocked[slot+1]=0
-        restore_profile({id=id,name=member.name},M.roster(api) or {})
+        restore_profiles(s)
         save();phase("PRZYPISANO","Pachołek przypisany. Rola zapamiętana; automat wybierze manewr.");return true
     end
     function E.status()
@@ -6255,8 +6333,8 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
         local key,event=pair[1],pair[2]
         ctx:on(event,function()
             S.received[key]=now()
-            if key=="entities" or key=="group" then collect_health() end
-            detect();schedule();notify()
+            if key=="entities" or key=="group" then detect(collect_health()) end
+            schedule();notify()
         end)
     end
     ctx:on("chimera.char.vitals",function() collect_health();schedule() end)
@@ -6423,9 +6501,9 @@ function T.new(ctx,M,integration,patrol,changed,legacy_focus)
     ctx:timer(0.5,schedule,true)
     ctx:cleanup(function() S.destroyed=true;S.on=false;S.pending=nil;S.own_pending=nil end)
     detect()
-    -- Persist the schema-3 migration once, so legacy target/task selectors
-    -- cannot reappear in saved settings after the next restart.
-    if type(persisted)=="table" and persisted.schema~=3 then save() end
+    -- Persist migrations even when the party is not yet available.
+    if type(persisted)=="table" and (persisted.schema~=3
+        or type(persisted.named_profiles)~="table") then save() end
     return E
 end
 return T
@@ -6504,8 +6582,6 @@ return function(P,esc,short,clock)
         mass="M12 5L6 8V13Q6 17 12 20Q18 17 18 13V8ZM4 6L2 7V12Q2 16 5 18M20 6L22 7V12Q22 16 19 18",
         join="M3 5H7C12 5 11 19 17 19H21M3 19H7C12 19 11 5 17 5H21M17 1L21 5L17 9M17 15L21 19L17 23",
         star="M12 3L15 9L21 10L16 14L18 21L12 18L6 21L8 14L3 10L9 9Z",
-        ring="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2Z",
-        check="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2ZM7 12L11 16L17 8",
         more="M4 12h.1M12 12h.1M20 12h.1",
         alert="M10.6 3.2Q12 1 13.4 3.2L22 19Q23 21 21 21H3Q1 21 2 19ZM12 9V14M12 17v.1"
     }
@@ -6678,6 +6754,8 @@ local STYLES={
     icon={radius=7,pad=0,font=11,bold=true},
     chip={radius=7,pad=1,font=8,bold=true},
     marker={radius=0,pad=0,font=9},
+    checked={radius=4,pad=0,hover="#A1EACE"},
+    unchecked={radius=4,pad=0,border="#8494AD",hover="#39475B"},
     ["slider-track"]={radius=5,pad=0},
     ["slider-hit"]={radius=0,pad=0},
     ["slider-thumb"]={radius=8,pad=0,border="#DFFBE9"},
@@ -6741,7 +6819,8 @@ function H.new(ctx,patrol,tactics,stop,bar)
         local name=prefix..key
         if not item then
             local opts={name=name,x=x,y=y,width=w,height=h}
-            if (parent==self.root and style~="left") or style=="marker" then opts.format="c" end
+            if (parent==self.root and style~="left") or style=="marker"
+                or style=="checked" or style=="unchecked" then opts.format="c" end
             item={widget=Geyser.Label:new(opts,parent),parent=parent}
             self.labels[key]=item;self.widgets[#self.widgets+1]=key
             -- Bind native callbacks once. Menu row slots change purpose
@@ -6768,7 +6847,13 @@ function H.new(ctx,patrol,tactics,stop,bar)
         end
         local html=html_override or "<font color='"..(tint or P.text).."'>"..esc(text).."</font>"
         if item.css~=css then item.widget:setStyleSheet(css);item.css=css end
-        if item.html~=html then item.widget:echo(html);item.html=html end
+        if item.html~=html then
+            -- Geyser's default point-sized wrapper can exceed a 16 px box.
+            if (style=="checked" or style=="unchecked") and item.widget.rawEcho then
+                item.widget:rawEcho(html)
+            else item.widget:echo(html) end
+            item.html=html
+        end
         if item.hint~=hint then
             if item.widget.setToolTip then item.widget:setToolTip(esc(hint)) end
             if item.widget.setAccessibleName then item.widget:setAccessibleName(hint or "") end
@@ -7218,8 +7303,13 @@ function H.new(ctx,patrol,tactics,stop,bar)
                     menu_widget(key.."_icon",12,middle,20,20,"",ink,bg,fn,icon(item.icon,ink,15),"marker",hint)
                     local label="<span style='font-size:12px;color:#DCE3EE;'>"..esc(item.text).."</span>"
                     menu_widget(key,39,yy+1,mw-80,rh-2,item.text,P.text,bg,fn,label,"detail",hint)
-                    menu_widget(key.."_state",mw-36,middle,22,20,"",ink,bg,fn,
-                        icon(item.enabled and "check" or "ring",item.enabled and ink or "#77859F",16),"marker",hint)
+                    -- Let Qt draw the box at the screen's DPI. Keep the tick
+                    -- centered even when the label previously held a party chip.
+                    local mark=item.enabled and
+                        "<div align='center' style='font-family:Segoe UI Symbol;font-size:12px;font-weight:600;color:#15382F;'>✓</div>" or ""
+                    menu_widget(key.."_state",mw-33,yy+math.floor((rh-16)/2),16,16,"",
+                        "#15382F",item.enabled and ink or "#1C2533",fn,mark,
+                        item.enabled and "checked" or "unchecked",hint)
                 elseif item.kind=="toggle" then
                     local active=item.enabled
                     menu_widget(key.."_bg",8,yy+2,mw-16,rh-4,"",P.text,P.card,fn,nil,"card")
