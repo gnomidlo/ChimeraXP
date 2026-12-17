@@ -28,6 +28,8 @@ local STYLES={
     icon={radius=7,pad=0,font=11,bold=true},
     chip={radius=7,pad=1,font=8,bold=true},
     marker={radius=0,pad=0,font=9},
+    checked={radius=4,pad=0,hover="#A1EACE"},
+    unchecked={radius=4,pad=0,border="#8494AD",hover="#39475B"},
     ["slider-track"]={radius=5,pad=0},
     ["slider-hit"]={radius=0,pad=0},
     ["slider-thumb"]={radius=8,pad=0,border="#DFFBE9"},
@@ -91,7 +93,8 @@ function H.new(ctx,patrol,tactics,stop,bar)
         local name=prefix..key
         if not item then
             local opts={name=name,x=x,y=y,width=w,height=h}
-            if (parent==self.root and style~="left") or style=="marker" then opts.format="c" end
+            if (parent==self.root and style~="left") or style=="marker"
+                or style=="checked" or style=="unchecked" then opts.format="c" end
             item={widget=Geyser.Label:new(opts,parent),parent=parent}
             self.labels[key]=item;self.widgets[#self.widgets+1]=key
             -- Bind native callbacks once. Menu row slots change purpose
@@ -118,7 +121,13 @@ function H.new(ctx,patrol,tactics,stop,bar)
         end
         local html=html_override or "<font color='"..(tint or P.text).."'>"..esc(text).."</font>"
         if item.css~=css then item.widget:setStyleSheet(css);item.css=css end
-        if item.html~=html then item.widget:echo(html);item.html=html end
+        if item.html~=html then
+            -- Geyser's default point-sized wrapper can exceed a 16 px box.
+            if (style=="checked" or style=="unchecked") and item.widget.rawEcho then
+                item.widget:rawEcho(html)
+            else item.widget:echo(html) end
+            item.html=html
+        end
         if item.hint~=hint then
             if item.widget.setToolTip then item.widget:setToolTip(esc(hint)) end
             if item.widget.setAccessibleName then item.widget:setAccessibleName(hint or "") end
@@ -568,8 +577,13 @@ function H.new(ctx,patrol,tactics,stop,bar)
                     menu_widget(key.."_icon",12,middle,20,20,"",ink,bg,fn,icon(item.icon,ink,15),"marker",hint)
                     local label="<span style='font-size:12px;color:#DCE3EE;'>"..esc(item.text).."</span>"
                     menu_widget(key,39,yy+1,mw-80,rh-2,item.text,P.text,bg,fn,label,"detail",hint)
-                    menu_widget(key.."_state",mw-36,middle,22,20,"",ink,bg,fn,
-                        icon(item.enabled and "check" or "ring",item.enabled and ink or "#77859F",16),"marker",hint)
+                    -- Let Qt draw the box at the screen's DPI. Keep the tick
+                    -- centered even when the label previously held a party chip.
+                    local mark=item.enabled and
+                        "<div align='center' style='font-family:Segoe UI Symbol;font-size:12px;font-weight:600;color:#15382F;'>✓</div>" or ""
+                    menu_widget(key.."_state",mw-33,yy+math.floor((rh-16)/2),16,16,"",
+                        "#15382F",item.enabled and ink or "#1C2533",fn,mark,
+                        item.enabled and "checked" or "unchecked",hint)
                 elseif item.kind=="toggle" then
                     local active=item.enabled
                     menu_widget(key.."_bg",8,yy+2,mw-16,rh-4,"",P.text,P.card,fn,nil,"card")

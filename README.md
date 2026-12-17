@@ -2,7 +2,7 @@
 
 # ChimeraXP — wyprawy, role drużyny i auto-zarobek
 
-**0.7.0-beta.54** dla Mudleta i oficjalnej Chimery **5.x**. Górna belka łączy patrol ChimeraXP z taktyką wywodzącą się z Tacticus NG beta.15. Wtyczka współpracuje z ChimeraVIP i może działać samodzielnie.
+**0.7.0-beta.55** dla Mudleta i oficjalnej Chimery **5.x**. Górna belka łączy patrol ChimeraXP z taktyką wywodzącą się z Tacticus NG beta.15. Wtyczka współpracuje z ChimeraVIP i może działać samodzielnie.
 
 ## Aktualizacja przez Mudlet
 
@@ -48,7 +48,11 @@ Obrona wykorzystuje dostepny snapshot Group.State, jesli sklad druzyny nie zmien
 
 W nowej Obronie wybierasz jedynie role **Obronca** (przejmuje napastnikow), **Asekurant** (ratuje zagrozonych), **Zrownowazony** (domyslna) albo **Chroniony** (postac o priorytetowej ochronie, nieprzejmujaca nowych napastnikow). Rol nie laczymy z dawnymi zadaniami `Chroń mnie / Chroń osobe / Rezerwa`. Wszystkie decyzje defensywne podejmuje pojedynczy planner na podstawie stanu GMCP, dynamiki HP, limitow i odnowien manewrow. Nadal mozesz wlaczyc i wylaczyc ochrone globalnie i dla kazdej postaci, a zaawansowane ustawienia HP i liczby przeciwnikow sa zachowane.
 
-Dawne role sa automatycznie migrowane; zadania nie sa ukrywane, tylko usuwane z zapisu. Stara Rezerwa jest domyslnie wylaczana. Profile NPC pamietamy przy jego kolejnym dolaczeniu, a po zmianie GMCP ID przywracamy wyłącznie przy jednoznacznej zgodnosci imienia i rodzaju postaci.
+Dawne role sa automatycznie migrowane; zadania nie sa ukrywane, tylko usuwane z zapisu. Stara Rezerwa jest domyslnie wylaczana.
+
+Od wersji **0.7.0-beta.55** ChimeraXP automatycznie zapamiętuje rolę, udział w ochronie, próg HP i limit przeciwników po **pełnym imieniu i rodzaju postaci**. Po ponownym przywołaniu pachołka lub przelogowaniu gracza ustawienia wracają przy nowym ID GMCP. Wielkość liter i nadmiarowe spacje nie mają znaczenia. Gracz i pachołek o tym samym imieniu mają osobne ustawienia.
+
+Profile zapisane we wcześniejszych wersjach przechodzą do pamięci imion, o ile da się je jednoznacznie przypisać. Przy dwóch graczach lub dwóch pachołkach o tym samym imieniu wybór dotyczy tylko danego ID. Gdy imię znów będzie jednoznaczne, wybierz rolę ponownie, żeby zapamiętać ją na przyszłość. Pamięć roli działa również przy więcej niż dwóch pachołkach. Przypisanie do P1/P2 pozostaje osobną decyzją.
 
 Menu postaci ma cztery role na jednej stronie. Stan ochrony odczytasz z napisu **Ochrona wł.** lub **Ochrona wył.** Kliknięcie w okno gry poza ramką zamyka rozwijane menu. **Automatyka pozostaje wyłączona po ponownym połączeniu**, nawet jeśli role zostały zapisane.
 
@@ -103,7 +107,7 @@ Jeżeli pierwszy pachołek pełni automatycznie zadanie ochrony lidera, stan zag
 | **Taktyka** | Automatyczna ochrona, ochrona innych graczy, wspólna zasłona drużyny, zasłona kilku wrogów, wycofanie za sojusznika, wspólny cel ataku, dołączanie do walki i doktryny. |
 | **⋯** | Skróty do menu oraz **Ustawienia** wyprawy, w tym cele, schronienie, progi powrotu, łupy, handel i mapowanie. |
 
-Zielona tarcza z zaznaczeniem oznacza aktywną ochronę, szara oznacza wyłączoną. Kliknięcie **Taktyki** otwiera menu. Wybierz nazwę opcji albo znacznik po prawej, by zmienić jej stan. Wycofanie za sojusznika jest manewrem w szyku. Powrót do schronienia skonfigurujesz osobno w **⋯ → Ustawienia → Schronienie i powrót**.
+Zielona tarcza z zaznaczeniem oznacza aktywną ochronę, szara oznacza wyłączoną. Kliknięcie **Taktyki** otwiera menu. Miętowe pole z haczykiem oznacza opcję włączoną, a puste pole z szarym obramowaniem oznacza wyłączoną. Kliknięcie w dowolne miejsce wiersza zmienia stan opcji. Wycofanie za sojusznika jest manewrem w szyku. Powrót do schronienia skonfigurujesz osobno w **⋯ → Ustawienia → Schronienie i powrót**.
 
 **▶** rozpoczyna lub wznawia wyprawę. **Ⅱ** wstrzymuje patrol i licznik czasu. **■ Stop** kończy wyprawę i zachowuje stan niezależnej ochrony. Na postoju widać wybrany teren. Nowy start zeruje licznik.
 
@@ -134,7 +138,7 @@ Nie usuwamy automatycznie obcych katalogów ani poprzednich ustawień. Aktywny s
 | `/exp start`, `/exp pauza`, `/exp wznow` | Sterowanie wyprawą |
 | `/exp stop` | Zatrzymanie wyprawy lub anulowanie weryfikacji wejścia do Wieży. Ochrona działa niezależnie. |
 | `/exp taktyka on`, `/exp taktyka off` | Osobne sterowanie taktyką; również podczas gry ręcznej |
-| `/exp rola ID tank` | Rola obecnej jednostki; również `offtank`, `standard`, `asekuracja`, `support` |
+| `/exp rola ID obronca` | Rola obecnej postaci. Dostępne są `obronca`, `asekurant`, `zrownowazony` i `chroniony` |
 | `/exp hud on`, `/exp hud off` | Widoczność paska; ukrycie nie zatrzymuje automatyki |
 | `/exp hud diagnoza` | Wybrany układ i wysokość belki, wymiary obszaru gry oraz górnego marginesu |
 | `/exp okno reset` | Przywrócenie HUD-u i menu expowisk |

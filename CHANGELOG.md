@@ -1,3 +1,9 @@
+## 0.7.0-beta.55 — Taktyka i pamięć ról
+
+- W menu **Taktyka drużyny** osiem okrągłych ikon zastąpiono zaokrąglonymi polami. Włączoną opcję rozpoznasz po ciemnym haczyku na miętowym tle. Nadal można kliknąć cały wiersz.
+- Pachołki po przywołaniu i gracze po przelogowaniu odzyskują rolę, udział w ochronie, próg HP i limit przeciwników. Ustawienia są przypisane do pełnego imienia i rodzaju postaci.
+- Jednoznaczne profile z poprzednich wersji są przenoszone automatycznie. Przy zbieżności imion tego samego rodzaju postaci obowiązuje wybór po ID. Rozkazy nadal wymagają bieżącego ID i właściwych danych GMCP.
+
 ## 0.7.0-beta.54 — Dowódca
 
 - Faza i czas mają stałe miejsce po lewej. W Wieży widać numer piętra. Alarmy HP i komunikaty odwrotu pojawiają się pod nazwą terenu, bez przesuwania zegara, Pauzy i Stopu.
